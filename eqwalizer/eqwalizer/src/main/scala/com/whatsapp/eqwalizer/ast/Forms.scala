@@ -46,7 +46,7 @@ object Forms {
     lazy val fMap: Map[String, NativeRecField] = fields.map(f => f.name -> f).toMap
   }
   case class NativeRecField(name: String, tp: Type, defaultValue: Option[Expr])
-  case class TypeDecl(id: Id, params: List[FreeVarType], body: Type)
+  case class TypeDecl(id: Id, params: List[FreeVarType], body: Type, nominal: Boolean = false)
 
   def load(module: String): List[InternalForm] = {
     val bytes = Ipc.getAstBytes(module, Ipc.ASTFormat.ConvertedForms).get

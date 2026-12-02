@@ -67,6 +67,23 @@ code in eqWAlizer.
         end.
     ```
 
+#### Nominal types
+
+Patterns and guards can narrow a nominal type using its body while preserving
+its declared identity. After the guard below, `X` can only be `ok` and still
+has the identity of `status()`.
+
+```Erlang
+-nominal status() :: ok | error.
+
+-spec after_guard(status()) -> ok.
+after_guard(X) when X =:= ok -> X.
+```
+
+Changing the return type to a distinct nominal type declared as
+`-nominal other_status() :: ok.` would make this function fail type checking.
+See [nominal subtyping](./subtyping.md#nominal-types).
+
 #### Opaque types
 
 EqWAlizer allows partial introspection of opaque types in patterns, however the type

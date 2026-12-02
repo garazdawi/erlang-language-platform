@@ -246,6 +246,7 @@ impl TypeConverter {
         // Invalid declarations should only appear when converting record declarations
         let body = result.map_err(TypeConversionError::ErrorInTypeDecl)?;
         Ok(TypeDecl {
+            nominal: decl.nominal,
             id: decl.id,
             params,
             body,
@@ -350,9 +351,13 @@ impl TypeConverter {
                         .expect("refinable type should have exactly one arg"),
                 )
             }
-            ExtType::RemoteExtType(ty) => Ok(self
-                .convert_types(sub, ty.args)?
-                .map(|arg_tys| Type::RemoteType(RemoteType { id: ty.id, arg_tys }))),
+            ExtType::RemoteExtType(ty) => Ok(self.convert_types(sub, ty.args)?.map(|arg_tys| {
+                Type::RemoteType(RemoteType {
+                    refinement: None,
+                    id: ty.id,
+                    arg_tys,
+                })
+            })),
             ExtType::VarExtType(var) => match sub.get(&var.name) {
                 Some(BIndex::Free(id)) => Ok(Ok(Type::FreeVarType(FreeVarType {
                     n: *id,

@@ -99,7 +99,93 @@ class Util(pipelineContext: PipelineContext) {
     env1.view.filterKeys(allVars).toMap
   }
 
-  def getTypeDeclBody(remoteId: RemoteId, args: List[Type]): Type = {
+  private def typeDecl(id: RemoteId): Option[TypeDecl] =
+    Db.getType(id.module, Id(id.name, id.arity))
+
+  def isNominal(t: RemoteType): Boolean =
+    typeDecl(t.id).exists(_.nominal)
+
+  // Transparent aliases on either side must unfold before a nominal can lose its name.
+  def unfoldBeforeConnectives(t: RemoteType, other: Type): Boolean =
+    !isNominal(t) || (other match {
+      case _: UnionType | _: InterType => false
+      case _                           => true
+    })
+
+  def hasNominalHead(t: Type): Boolean = {
+    def loop(current: Type, seen: Set[RemoteId]): Boolean = current match {
+      case rt: RemoteType if !seen(rt.id) =>
+        isNominal(rt) || loop(getTypeDeclBody(rt), seen + rt.id)
+      case UnionType(types) => types.exists(loop(_, seen))
+      case InterType(types) => types.exists(loop(_, seen))
+      case _                => false
+    }
+    loop(t, Set.empty)
+  }
+
+  // An intersection's structural facet must not hide a nominal facet when
+  // comparing nominal identities or pruning members of a union.
+  def intersectionFacets(types: Set[Type], nominalOnly: Boolean): Set[Type] =
+    if (!nominalOnly) types
+    else {
+      val nominals = types.filter(hasNominalHead)
+      if (nominals.nonEmpty) nominals else types
+    }
+
+  def refineRemote(t: RemoteType, body: Type, refined: Type): Type =
+    if (Subtype.isNoneType(refined)) NoneType
+    else if (refined == body) t
+    else if (isNominal(t)) t.copy(refinement = Some(refined))
+    else refined
+
+  // Distribute a nominal over its union body without turning the alternatives
+  // into structural values that could match an unrelated nominal.
+  def nominalUnionMembers(t: Type): Set[Type] = t match {
+    case rt: RemoteType if isNominal(rt) =>
+      def members(body: Type, seen: Set[RemoteId]): Set[Type] = body match {
+        case UnionType(types) => types
+        case ref: RemoteType if !seen(ref.id) =>
+          val alternatives = members(getTypeDeclBody(ref), seen + ref.id)
+          if (isNominal(ref)) alternatives.map(tp => ref.copy(refinement = Some(tp)))
+          else alternatives
+        case _ => Set.empty
+      }
+      members(rt, Set.empty)
+    case _ => Set.empty
+  }
+
+  def hasNominalAncestor(t: RemoteType, ancestor: RemoteId): Boolean = {
+    @scala.annotation.tailrec
+    def loop(current: RemoteType, seen: Set[RemoteId]): Boolean =
+      if (seen(current.id)) false
+      else if (current.id == ancestor) true
+      else
+        getTypeDeclBody(current.copy(refinement = None)) match {
+          case next: RemoteType => loop(next, seen + current.id)
+          case _                => false
+        }
+    loop(t, Set.empty)
+  }
+
+  // At least one of the two references is nominal. Preserve a nominal while
+  // unfolding an alias on the other side. Compare unrelated identities first.
+  def compareRemote[A](left: RemoteType, right: RemoteType, incompatible: A)(
+      compare: (Type, Type) => A
+  ): A =
+    if (!isNominal(left)) compare(getTypeDeclBody(left), right)
+    else if (!isNominal(right)) compare(left, getTypeDeclBody(right))
+    else if (left.id == right.id) compare(getTypeDeclBody(left), getTypeDeclBody(right))
+    else if (hasNominalAncestor(left, right.id)) {
+      // A refinement can narrow the body to structure without changing ancestry.
+      val body = getTypeDeclBody(left)
+      compare(body, right)
+    } else if (hasNominalAncestor(right, left.id)) compare(left, getTypeDeclBody(right))
+    else incompatible
+
+  def getTypeDeclBody(t: RemoteType): Type =
+    t.refinement.getOrElse(getTypeDeclBody(t.id, t.argTys))
+
+  private def getTypeDeclBody(remoteId: RemoteId, args: List[Type]): Type = {
     remoteId match {
       case RemoteId("eqwalizer", "dynamic", 0) =>
         return DynamicType
@@ -117,8 +203,7 @@ class Util(pipelineContext: PipelineContext) {
         Subst.subst(subst, decl.body)
       }
 
-    Db
-      .getType(remoteId.module, id)
+    typeDecl(remoteId)
       .map(applyType)
       // A non-defined type should fail during stubs validation,
       // but we want to get the details in case if something goes wrong.
@@ -128,8 +213,8 @@ class Util(pipelineContext: PipelineContext) {
   def flattenUnions(ty: Type): List[Type] = ty match {
     case UnionType(tys) =>
       tys.flatMap(flattenUnions).toList
-    case RemoteType(rid, argsTys) =>
-      val body = getTypeDeclBody(rid, argsTys)
+    case rt: RemoteType if !isNominal(rt) =>
+      val body = getTypeDeclBody(rt)
       body match {
         case UnionType(_) => flattenUnions(body)
         case _            => List(ty)
@@ -143,8 +228,8 @@ class Util(pipelineContext: PipelineContext) {
     case NoneType                                      => true
     case AnyFunType                                    => true
     case AnyArityFunType(_)                            => true
-    case RemoteType(rid, argTys) =>
-      val body = getTypeDeclBody(rid, argTys)
+    case rt: RemoteType =>
+      val body = getTypeDeclBody(rt)
       isFunType(body, arity)
     case UnionType(tys) =>
       tys.forall(isFunType(_, arity))

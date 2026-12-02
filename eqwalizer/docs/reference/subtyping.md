@@ -72,6 +72,30 @@ some kind of check (e.g., pattern-matching) to handle the `err` case separately.
 More info can be [found here](./gradual.md).
 
 
+### Nominal types
+
+Eqwalizer distinguishes types declared with `-nominal` by their module, name,
+and arity. The following functions can construct a `meters()` from an integer
+and use a `meters()` as an integer:
+
+```erlang
+-nominal meters() :: integer().
+-nominal feet() :: integer().
+
+-spec construct(integer()) -> meters().
+construct(X) -> X.
+
+-spec as_integer(meters()) -> integer().
+as_integer(X) -> X.
+```
+
+Changing the return type of `as_integer/1` to `feet()` would fail type
+checking because `meters()` and `feet()` have different identities.
+
+Eqwalizer checks the instantiated bodies when two types share a nominal
+identity or one directly or transitively wraps the other. Guards and pattern
+matches can refine a nominal value while retaining its identity.
+
 ### Opaque types
 
 Opaque types are converted into normal, non-opaque aliases in the module they are

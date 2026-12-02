@@ -49,6 +49,16 @@ final class ElabPat(pipelineContext: PipelineContext) {
     }
 
   def elabPat(pat: Pat, t: Type, env: Env): (Type, Env) = {
+    val (matched, refinedEnv) = elabPatBody(pat, t, env)
+    // Shape-based patterns project fields from the body. The matched value
+    // itself still has its original identity, for example in X = {Field}.
+    val retained =
+      if (matched != t && pipelineContext.util.hasNominalHead(t)) subtype.meet(t, matched)
+      else matched
+    (retained, refinedEnv)
+  }
+
+  private def elabPatBody(pat: Pat, t: Type, env: Env): (Type, Env) =
     pat match {
       case PatWild() =>
         typeInfo.add(pat.pos, t)
@@ -179,7 +189,6 @@ final class ElabPat(pipelineContext: PipelineContext) {
         }
         (subtype.join(refinedMapTypes), envAcc)
     }
-  }
 
   private def elabBinaryElem(elem: PatBinaryElem, env: Env): Env = {
     for (eSize <- elem.size)

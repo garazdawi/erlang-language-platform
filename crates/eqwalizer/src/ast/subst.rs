@@ -55,6 +55,7 @@ impl Subst<'_> {
                 tys: self.apply_all(it.tys),
             }),
             Type::RemoteType(rt) => Type::RemoteType(RemoteType {
+                refinement: rt.refinement.map(|body| Box::new(self.apply(*body))),
                 id: rt.id,
                 arg_tys: self.apply_all(rt.arg_tys),
             }),

@@ -38,7 +38,7 @@ case class Show(pipelineContext: PipelineContext) {
         elemTys.map(show).toList.sorted.mkString(" | ")
       case InterType(elemTys) =>
         elemTys.map(show).toList.sorted.mkString(" & ")
-      case RemoteType(rid, argTys) =>
+      case RemoteType(rid, argTys, _) =>
         val prefix = showRid(rid)
         s"$prefix${argTys.map(show).mkString("(", ", ", ")")}"
       case vt: BoundVarType =>
@@ -103,7 +103,7 @@ case class Show(pipelineContext: PipelineContext) {
         s"${show(ft1)} with $cnt1 type parameter${plural(cnt1)}",
         s"${show(ft2)} with $cnt2 type parameter${plural(cnt2)}",
       )
-    case (RemoteType(rid1, argTys1), RemoteType(rid2, argTys2))
+    case (RemoteType(rid1, argTys1, _), RemoteType(rid2, argTys2, _))
         if rid1.name == rid2.name && rid1.module != rid2.module =>
       val prefix1 = showRid(rid1, forceShowModule = true)
       val prefix2 = showRid(rid2, forceShowModule = true)
@@ -182,7 +182,7 @@ case class Show(pipelineContext: PipelineContext) {
         val argTysTruncated = strTruncated.sorted.take(5).mkString(" & ")
         if (strTruncated.size > 5) s"$argTysTruncated & ..."
         else argTysTruncated
-      case RemoteType(rid, argTys) =>
+      case RemoteType(rid, argTys, _) =>
         if (argTys.isEmpty)
           s"""${showRid(rid)}()"""
         else

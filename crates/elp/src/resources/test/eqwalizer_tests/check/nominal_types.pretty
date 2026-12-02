@@ -1,0 +1,144 @@
+stdout | error: incompatible_types (See https://fb.me/eqwalizer_errors#incompatible_types)
+stdout |    ┌─ check/src/nominal_types.erl:30:27
+stdout |    │
+stdout | 30 │ different_names_neg(X) -> X.
+stdout |    │                           ^ X.
+stdout | Expression has type:   meters()
+stdout | Context expected type: feet()
+stdout |
+stdout | error: incompatible_types (See https://fb.me/eqwalizer_errors#incompatible_types)
+stdout |    ┌─ check/src/nominal_types.erl:33:25
+stdout |    │
+stdout | 33 │ through_alias_neg(X) -> X.
+stdout |    │                         ^
+stdout |    │                         │
+stdout |    │                         X.
+stdout | Expression has type:   meters()
+stdout | Context expected type: foot_alias()
+stdout |    │                         
+stdout |
+stdout | Because in the expression's type:
+stdout |   Here the type is:     meters()
+stdout |   Context expects type: feet()
+stdout |
+stdout | error: incompatible_types (See https://fb.me/eqwalizer_errors#incompatible_types)
+stdout |    ┌─ check/src/nominal_types.erl:36:16
+stdout |    │
+stdout | 36 │ peer_neg(X) -> X.
+stdout |    │                ^ X.
+stdout | Expression has type:   centimeters()
+stdout | Context expected type: feet()
+stdout |
+stdout | error: incompatible_types (See https://fb.me/eqwalizer_errors#incompatible_types)
+stdout |    ┌─ check/src/nominal_types.erl:42:37
+stdout |    │
+stdout | 42 │ after_guard_neg(X) when X =:= ok -> X.
+stdout |    │                                     ^ X.
+stdout | Expression has type:   status()
+stdout | Context expected type: other_status()
+stdout |
+stdout | error: incompatible_types (See https://fb.me/eqwalizer_errors#incompatible_types)
+stdout |    ┌─ check/src/nominal_types.erl:48:49
+stdout |    │
+stdout | 48 │ after_negative_guard_neg(X) when X =/= error -> X.
+stdout |    │                                                 ^ X.
+stdout | Expression has type:   status()
+stdout | Context expected type: other_status()
+stdout |
+stdout | error: incompatible_types (See https://fb.me/eqwalizer_errors#incompatible_types)
+stdout |    ┌─ check/src/nominal_types.erl:56:5
+stdout |    │
+stdout | 56 │     X.
+stdout |    │     ^
+stdout |    │     │
+stdout |    │     X.
+stdout | Expression has type:   feet() | meters()
+stdout | Context expected type: feet()
+stdout |    │     
+stdout |
+stdout | Because in the expression's type:
+stdout |   Here the type is a union type with some valid candidates: feet()
+stdout |   However the following candidate: meters()
+stdout |   Differs from the expected type:  feet()
+stdout |
+stdout | error: incompatible_types (See https://fb.me/eqwalizer_errors#incompatible_types)
+stdout |    ┌─ check/src/nominal_types.erl:64:5
+stdout |    │
+stdout | 64 │     X.
+stdout |    │     ^
+stdout |    │     │
+stdout |    │     X.
+stdout | Expression has type:   integer() | meters()
+stdout | Context expected type: feet()
+stdout |    │     
+stdout |
+stdout | Because in the expression's type:
+stdout |   Here the type is a union type with some valid candidates: integer()
+stdout |   However the following candidate: meters()
+stdout |   Differs from the expected type:  feet()
+stdout |
+stdout | error: incompatible_types (See https://fb.me/eqwalizer_errors#incompatible_types)
+stdout |    ┌─ check/src/nominal_types.erl:70:26
+stdout |    │
+stdout | 70 │ after_identity_neg(X) -> id(X).
+stdout |    │                          ^^^^^ id(X).
+stdout | Expression has type:   meters()
+stdout | Context expected type: feet()
+stdout |
+stdout | error: incompatible_types (See https://fb.me/eqwalizer_errors#incompatible_types)
+stdout |    ┌─ check/src/nominal_types.erl:82:35
+stdout |    │
+stdout | 82 │ use_wrong_generic_neg(X) -> unbox(X).
+stdout |    │                                   ^ X.
+stdout | Expression has type:   other_box('ok')
+stdout | Context expected type: box(dynamic())
+stdout |
+stdout | error: incompatible_types (See https://fb.me/eqwalizer_errors#incompatible_types)
+stdout |    ┌─ check/src/nominal_types.erl:85:23
+stdout |    │
+stdout | 85 │ generic_arg_neg(X) -> X.
+stdout |    │                       ^
+stdout |    │                       │
+stdout |    │                       X.
+stdout | Expression has type:   box('ok')
+stdout | Context expected type: box('error')
+stdout |    │                       
+stdout |
+stdout | Because in the expression's type:
+stdout |   { 
+stdout |     Here the type is:     'ok'
+stdout |     Context expects type: 'error'
+stdout |   }
+stdout |
+stdout | error: incompatible_types (See https://fb.me/eqwalizer_errors#incompatible_types)
+stdout |    ┌─ check/src/nominal_types.erl:91:21
+stdout |    │
+stdout | 91 │ recursive_neg(X) -> X.
+stdout |    │                     ^ X.
+stdout | Expression has type:   tree()
+stdout | Context expected type: other_tree()
+stdout |
+stdout | error: incompatible_types (See https://fb.me/eqwalizer_errors#incompatible_types)
+stdout |    ┌─ check/src/nominal_types.erl:97:47
+stdout |    │
+stdout | 97 │ whole_pattern_neg(Value) -> X = {ok} = Value, X.
+stdout |    │                                               ^ X.
+stdout | Expression has type:   box('ok')
+stdout | Context expected type: other_box('ok')
+stdout |
+stdout | error: incompatible_types (See https://fb.me/eqwalizer_errors#incompatible_types)
+stdout |     ┌─ check/src/nominal_types.erl:110:24
+stdout |     │
+stdout | 110 │ intersection_neg(X) -> X.
+stdout |     │                        ^
+stdout |     │                        │
+stdout |     │                        X.
+stdout | Expression has type:   metered_integer()
+stdout | Context expected type: feet()
+stdout |     │                        
+stdout |
+stdout | Because in the expression's type:
+stdout |   Here the type is:     integer() & meters()
+stdout |   Context expects type: feet()
+stdout |
+stdout | 13 ERRORS

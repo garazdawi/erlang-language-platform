@@ -253,15 +253,19 @@ class TypeMismatch(pipelineContext: PipelineContext) {
       case (_, BoundedDynamicType(bound)) =>
         findMismatch(t1, bound, seen)
 
-      case (RemoteType(rid, args), _) =>
-        val body = util.getTypeDeclBody(rid, args)
+      case (left: RemoteType, right: RemoteType) if util.isNominal(left) || util.isNominal(right) =>
+        util.compareRemote(left, right, Details(Some(t1, t2, Incompatible), 50))(
+          findMismatch(_, _, seen + (t1 -> t2))
+        )
+      case (rt: RemoteType, _) if util.unfoldBeforeConnectives(rt, t2) =>
+        val body = util.getTypeDeclBody(rt)
         val details = findMismatch(body, t2, seen + (t1 -> t2))
-        if (nonVerboseRids(rid) && details.mismatch.nonEmpty) Details(Some(t1, t2, Incompatible), details.score)
+        if (nonVerboseRids(rt.id) && details.mismatch.nonEmpty) Details(Some(t1, t2, Incompatible), details.score)
         else details
-      case (_, RemoteType(rid, args)) =>
-        val body = util.getTypeDeclBody(rid, args)
+      case (_, rt: RemoteType) if util.unfoldBeforeConnectives(rt, t1) =>
+        val body = util.getTypeDeclBody(rt)
         val details = findMismatch(t1, body, seen + (t1 -> t2))
-        if (nonVerboseRids(rid) && details.mismatch.nonEmpty) Details(Some(t1, t2, Incompatible), details.score)
+        if (nonVerboseRids(rt.id) && details.mismatch.nonEmpty) Details(Some(t1, t2, Incompatible), details.score)
         else details
 
       case (ut: UnionType, _) =>

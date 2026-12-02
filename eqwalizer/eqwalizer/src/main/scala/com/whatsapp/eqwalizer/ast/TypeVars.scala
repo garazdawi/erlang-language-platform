@@ -51,18 +51,18 @@ object TypeVars {
   /** note: returns Nil for record types because they can't have type vars
     */
   def children(ty: Type): List[Type] = ty match {
-    case FunType(_, argTys, resTy)    => resTy :: argTys
-    case AnyArityFunType(resTy)       => resTy :: Nil
-    case TupleType(argTys)            => argTys
-    case UnionType(tys)               => tys.toList
-    case InterType(tys)               => tys.toList
-    case RemoteType(_, tys)           => tys
-    case MapType(props, kType, vType) => kType :: vType :: props.values.map(_.tp).toList
-    case ListType(ty)                 => ty :: Nil
-    case ConsType(headT, tailT)       => headT :: tailT :: Nil
-    case RefinedRecordType(_, fields) => fields.toList.map(_._2)
-    case BoundedDynamicType(bound)    => bound :: Nil
-    case _                            => Nil
+    case FunType(_, argTys, resTy)      => resTy :: argTys
+    case AnyArityFunType(resTy)         => resTy :: Nil
+    case TupleType(argTys)              => argTys
+    case UnionType(tys)                 => tys.toList
+    case InterType(tys)                 => tys.toList
+    case RemoteType(_, tys, refinement) => tys ++ refinement
+    case MapType(props, kType, vType)   => kType :: vType :: props.values.map(_.tp).toList
+    case ListType(ty)                   => ty :: Nil
+    case ConsType(headT, tailT)         => headT :: tailT :: Nil
+    case RefinedRecordType(_, fields)   => fields.toList.map(_._2)
+    case BoundedDynamicType(bound)      => bound :: Nil
+    case _                              => Nil
   }
 
   def conformForalls(ft1: FunType, ft2: FunType): Option[(FunType, FunType)] =
@@ -87,8 +87,8 @@ object TypeVars {
       UnionType(params.map(substLevels(shift)))
     case InterType(params) =>
       InterType(params.map(substLevels(shift)))
-    case RemoteType(id, params) =>
-      RemoteType(id, params.map(substLevels(shift)))
+    case RemoteType(id, params, refinement) =>
+      RemoteType(id, params.map(substLevels(shift)), refinement.map(substLevels(shift)))
     case MapType(props, kt, vt) =>
       MapType(
         props.map { case (key, MapProp(req, tp)) => (key, MapProp(req, substLevels(shift)(tp))) },
@@ -133,7 +133,7 @@ object TypeVars {
         UnionType(params.map(elim))
       case InterType(params) =>
         InterType(params.map(elim))
-      case RemoteType(id, params) =>
+      case RemoteType(id, params, refinement) =>
         val variances = Variance.paramVariances(id)
         val elimmedParams = params.lazyZip(variances).map {
           case (param, Variance.Constant | Variance.Covariant) => elimTypeVars(param, mode, vars)
@@ -142,7 +142,7 @@ object TypeVars {
             if (containsVars(param, vars)) mode.toType
             else param
         }
-        RemoteType(id, elimmedParams)
+        RemoteType(id, elimmedParams, refinement.map(elim))
       case FreeVarType(v) if vars.contains(v) =>
         mode.toType
       case vt: FreeVarType =>
