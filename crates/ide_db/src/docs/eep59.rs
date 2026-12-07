@@ -29,8 +29,9 @@
 //!   function with the matching arity is its signature, and is removed from
 //!   the text.
 //! - **Equiv metadata**: without a doc string, `equiv` metadata produces
-//!   "equivalent to `...`", using the source text of the value. A doc string
-//!   takes precedence.
+//!   "equivalent to `...`", using the source text of the value. For functions,
+//!   hover also includes the target's docs when it can resolve the reference.
+//!   A doc string takes precedence.
 //! - **Repeated definitions**: a function defined by several `.`-terminated
 //!   forms keeps the doc of the first one, unless a later form has its own
 //!   `-doc`, which replaces it.
@@ -47,16 +48,20 @@ use elp_base_db::FileId;
 use elp_syntax::AstNode;
 use elp_syntax::SourceFile;
 use elp_syntax::ast;
+use elp_syntax::ast::ArithOp;
+use elp_syntax::ast::BinaryOp;
 use fxhash::FxHashMap;
 use hir::AsName;
 use hir::FormIdx;
 use hir::FormList;
+use hir::Name;
 use hir::NameArity;
 use hir::PPConditionResult;
 use hir::db::DefDatabase;
 use hir::known;
 
 use super::Doc;
+use super::EquivTarget;
 use super::FileDoc;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -68,7 +73,7 @@ enum DocValue {
 #[derive(Debug, Default)]
 struct PendingDoc {
     value: Option<DocValue>,
-    equiv: Option<String>,
+    equiv: Option<ast::Expr>,
 }
 
 impl PendingDoc {
@@ -80,7 +85,7 @@ impl PendingDoc {
         let text = match &self.value {
             Some(DocValue::Hidden) => return None,
             Some(DocValue::Text(text)) => strip_signature(text.trim(), name).to_string(),
-            None => format!("equivalent to `{}`", self.equiv.as_ref()?),
+            None => format!("equivalent to `{}`", self.equiv.as_ref()?.syntax().text()),
         };
         Some(Doc::new(text))
     }
@@ -92,6 +97,7 @@ pub(super) fn file_docs(db: &dyn DefDatabase, file_id: FileId) -> FileDoc {
 
     let mut module_doc = None;
     let mut function_docs = FxHashMap::default();
+    let mut function_equivs = FxHashMap::default();
     let mut type_docs = FxHashMap::default();
     let mut pending = PendingDoc::default();
 
@@ -118,7 +124,17 @@ pub(super) fn file_docs(db: &dyn DefDatabase, file_id: FileId) -> FileDoc {
                 }
             }
             FormIdx::FunctionClause(idx) => {
-                record_doc(&mut function_docs, &form_list[idx].name, &pending);
+                let name = &form_list[idx].name;
+                if pending.has_doc() {
+                    if pending.value.is_none()
+                        && let Some(target) = pending.equiv.clone().and_then(equiv_target)
+                    {
+                        function_equivs.insert(name.clone(), target);
+                    } else {
+                        function_equivs.remove(name);
+                    }
+                }
+                record_doc(&mut function_docs, name, &pending);
                 pending = PendingDoc::default();
             }
             FormIdx::TypeAlias(idx) => {
@@ -135,6 +151,8 @@ pub(super) fn file_docs(db: &dyn DefDatabase, file_id: FileId) -> FileDoc {
     FileDoc {
         module_doc,
         function_parameters: FxHashMap::default(),
+        function_equivs,
+        compiled_equivs: FxHashMap::default(),
         function_docs,
         type_docs,
     }
@@ -194,7 +212,7 @@ fn expr_doc_value(expr: ast::Expr) -> Option<DocValue> {
     }
 }
 
-fn equiv_metadata(attribute: &ast::WildAttribute) -> Option<String> {
+fn equiv_metadata(attribute: &ast::WildAttribute) -> Option<ast::Expr> {
     let map = metadata_map(attribute.value()?)?;
     map.fields().find_map(|field| {
         let ast::Expr::ExprMax(ast::ExprMax::Atom(key)) = field.key()? else {
@@ -203,8 +221,61 @@ fn equiv_metadata(attribute: &ast::WildAttribute) -> Option<String> {
         if key.as_name() != *known::equiv {
             return None;
         }
-        Some(field.value()?.syntax().text().to_string())
+        field.value()
     })
+}
+
+fn equiv_target(expr: ast::Expr) -> Option<EquivTarget> {
+    let expression = expr.syntax().text().to_string();
+    let (module, function) = match expr {
+        ast::Expr::Call(call) => (None, equiv_call(call)?),
+        ast::Expr::Remote(remote) => {
+            let ast::Expr::Call(call) = remote.fun()? else {
+                return None;
+            };
+            (
+                Some(atom_name(remote.module()?.module()?)?),
+                equiv_call(call)?,
+            )
+        }
+        ast::Expr::BinaryOpExpr(op) if op.op()?.0 == BinaryOp::ArithOp(ArithOp::FloatDiv) => {
+            let ast::Expr::ExprMax(ast::ExprMax::Integer(arity)) = op.rhs()? else {
+                return None;
+            };
+            let arity = arity.text().replace('_', "").parse::<u8>().ok()?;
+            let (module, name) = match op.lhs()? {
+                ast::Expr::Remote(remote) => (
+                    Some(atom_name(remote.module()?.module()?)?),
+                    atom_name(remote.fun()?)?,
+                ),
+                local => (None, atom_name(local)?),
+            };
+            (module, NameArity::new(name, arity.into()))
+        }
+        ast::Expr::ExprMax(ast::ExprMax::ParenExpr(paren)) => {
+            let mut target = equiv_target(paren.expr()?)?;
+            target.expression = expression;
+            return Some(target);
+        }
+        _ => return None,
+    };
+    Some(EquivTarget {
+        module,
+        function,
+        expression,
+    })
+}
+
+fn equiv_call(call: ast::Call) -> Option<NameArity> {
+    let arity = call.args()?.args().count().try_into().ok()?;
+    Some(NameArity::new(atom_name(call.expr()?)?, arity))
+}
+
+fn atom_name(expr: ast::Expr) -> Option<Name> {
+    match expr {
+        ast::Expr::ExprMax(ast::ExprMax::Atom(atom)) => Some(atom.as_name()),
+        _ => None,
+    }
 }
 
 fn metadata_map(expr: ast::Expr) -> Option<ast::MapExpr> {
