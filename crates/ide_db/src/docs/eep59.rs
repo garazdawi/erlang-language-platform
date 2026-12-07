@@ -134,6 +134,7 @@ pub(super) fn file_docs(db: &dyn DefDatabase, file_id: FileId) -> FileDoc {
 
     FileDoc {
         module_doc,
+        function_parameters: FxHashMap::default(),
         function_docs,
         type_docs,
     }

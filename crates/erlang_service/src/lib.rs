@@ -206,6 +206,7 @@ impl CTInfoResult {
 #[derive(Debug)]
 pub struct DocResult {
     pub module_doc: RawMarkdown,
+    pub function_parameters: FxHashMap<RawNameArity, Vec<String>>,
     pub function_docs: FxHashMap<RawNameArity, RawMarkdown>,
     pub type_docs: FxHashMap<RawNameArity, RawMarkdown>,
 }
@@ -531,6 +532,7 @@ impl Connection {
         let encoded = request.clone().encode();
         let reply = self.request_reply(tag, encoded, unwind);
 
+        let mut function_parameters = FxHashMap::default();
         let mut function_docs = FxHashMap::default();
         let mut type_docs = FxHashMap::default();
         let mut module_doc = String::new();
@@ -539,6 +541,23 @@ impl Connection {
             .decode_segments(|segment, data| {
                 match segment {
                     b"MDC" => module_doc = String::from_utf8(data)?,
+                    b"FPN" => {
+                        let term = Term::decode(data.as_slice())?;
+                        let (name, arity, parameters) = term
+                            .as_match((
+                                pattern::any::<eetf::Atom>(),
+                                pattern::U32,
+                                pattern::VarList(pattern::any::<eetf::Atom>()),
+                            ))
+                            .map_err(|error| anyhow!("Invalid function parameters: {error:?}"))?;
+                        function_parameters.insert(
+                            (name.name.clone(), arity),
+                            parameters
+                                .into_iter()
+                                .map(|param| param.name.clone())
+                                .collect(),
+                        );
+                    }
                     b"FDC" => {
                         let text = decode_utf8_or_latin1(data);
                         if let Some(caps) = FUNCTION_DOC_REGEX.captures(&text) {
@@ -567,6 +586,7 @@ impl Connection {
             })
             .map(|()| DocResult {
                 module_doc,
+                function_parameters,
                 function_docs,
                 type_docs,
             })
@@ -1413,6 +1433,55 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn compiled_docs_supply_otp_parameter_names() {
+        let dir = tempfile::tempdir().unwrap();
+        let source = dir.path().join("eep48_parameters.erl");
+        fs::write(
+            &source,
+            r#"-module(eep48_parameters).
+-export([documented/1, specified/1, defined/1, ambiguous/1]).
+
+-doc """
+documented(PublicName)
+
+An example with a custom signature.
+""".
+-spec documented(SpecName :: integer()) -> integer().
+documented(ClauseName) -> ClauseName.
+
+-spec specified(SpecName :: integer()) -> integer().
+specified(ClauseName) -> ClauseName.
+
+defined(_ClauseName) -> ok.
+
+ambiguous(0) -> zero;
+ambiguous(Value) -> Value.
+"#,
+        )
+        .unwrap();
+        let output = Command::new("erlc")
+            .current_dir(dir.path())
+            .arg(&source)
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{output:?}");
+
+        let connection = Connection::start().unwrap();
+        connection.add_code_path(vec![dir.path().to_path_buf()]);
+        let docs = connection
+            .request_doc(DocRequest { src_path: source }, || ())
+            .unwrap();
+
+        let expected = FxHashMap::from_iter([
+            (("documented".into(), 1), vec!["PublicName".into()]),
+            (("specified".into(), 1), vec!["SpecName".into()]),
+            (("defined".into(), 1), vec!["ClauseName".into()]),
+        ]);
+        assert_eq_expected!(expected, docs.function_parameters);
+        assert!(docs.function_docs[&("documented".into(), 1)].contains("documented(PublicName)"));
     }
 
     #[test]

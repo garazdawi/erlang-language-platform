@@ -26,6 +26,7 @@ use elp_syntax::ast;
 use elp_syntax::match_ast;
 use fxhash::FxHashMap;
 use hir::CallDef;
+use hir::FunctionDef;
 use hir::InFile;
 use hir::Name;
 use hir::NameArity;
@@ -182,8 +183,18 @@ impl ToDoc for InFile<&ast::FunctionClause> {
 #[derive(Debug, Clone, Eq, PartialEq)]
 pub struct FileDoc {
     module_doc: Option<Doc>,
+    function_parameters: FxHashMap<NameArity, Vec<String>>,
     function_docs: FxHashMap<NameArity, Doc>,
     type_docs: FxHashMap<NameArity, Doc>,
+}
+
+pub fn documented_parameter_names(db: &dyn DocDatabase, def: &FunctionDef) -> Option<Vec<String>> {
+    let file_id = def.file.file_id;
+    db.file_app(file_id)?.ebin(db).as_ref()?;
+    db.file_doc(file_id)
+        .function_parameters
+        .get(&def.name)
+        .cloned()
 }
 
 // TODO Add an input so we know when to invalidate?
@@ -300,6 +311,7 @@ fn get_file_docs(db: &dyn DocDatabase, file_id: FileId) -> Arc<FileDoc> {
     let specs = get_file_function_specs(db.upcast(), file_id);
     Arc::new(FileDoc {
         module_doc: descriptions.module_doc,
+        function_parameters: descriptions.function_parameters,
         function_docs: merge_descriptions_and_specs(descriptions.function_docs, specs),
         type_docs: merge_type_definitions_and_descriptions(db, file_id, descriptions.type_docs),
     })
@@ -387,6 +399,7 @@ impl DocLoader for crate::RootDatabase {
             log::error!("No corresponding appdata found for file, so no docs can be loaded");
             return FileDoc {
                 module_doc: None,
+                function_parameters: FxHashMap::default(),
                 function_docs: FxHashMap::default(),
                 type_docs: FxHashMap::default(),
             };
@@ -408,6 +421,16 @@ impl DocLoader for crate::RootDatabase {
                 module_doc: Some(Doc {
                     markdown_text: d.module_doc,
                 }),
+                function_parameters: d
+                    .function_parameters
+                    .into_iter()
+                    .map(|((name, arity), parameters)| {
+                        (
+                            NameArity::new(Name::from_erlang_service(&name), arity),
+                            parameters,
+                        )
+                    })
+                    .collect(),
                 function_docs: d
                     .function_docs
                     .into_iter()
@@ -431,6 +454,7 @@ impl DocLoader for crate::RootDatabase {
             },
             Err(_) => FileDoc {
                 module_doc: None,
+                function_parameters: FxHashMap::default(),
                 function_docs: FxHashMap::default(),
                 type_docs: FxHashMap::default(),
             },

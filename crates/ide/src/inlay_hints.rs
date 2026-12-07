@@ -202,7 +202,7 @@ pub(crate) fn inlay_hints(
 
     let mut acc = Vec::new();
 
-    param_name::hints(&mut acc, &sema, config, file_id, range_limit);
+    param_name::hints(&mut acc, db, &sema, config, file_id, range_limit);
 
     acc
 }

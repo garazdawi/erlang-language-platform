@@ -13,6 +13,7 @@
     #{
         module_doc := binary(),
         function_docs := [{{FunName :: atom(), FunArity :: arity()}, FunDoc :: binary()}],
+        function_parameters => [{atom(), arity(), [atom()]}],
         type_docs := [{{TypeName :: atom(), TypeArity :: arity()}, TypeDoc :: binary()}]
     }.
 
@@ -24,12 +25,13 @@ serialize_docs(#{
     module_doc := ModuleDoc,
     function_docs := FunctionDocs,
     type_docs := TypeDocs
-}) when
+} = Docs) when
     is_binary(ModuleDoc), is_list(FunctionDocs)
 ->
     lists:append([
         [{<<"MDC">>, ModuleDoc}],
         [serialize_function_doc(F) || F = {{_N, _A}, _D} <- FunctionDocs],
+        [{<<"FPN">>, term_to_binary(Params)} || Params <- maps:get(function_parameters, Docs, [])],
         [serialize_type_doc(T) || T = {{_N, _A}, _D} <- TypeDocs]
     ]).
 
@@ -70,7 +72,13 @@ get_docs_for_src_file(FileName) ->
                                 )
                             )
                     end,
-                render_docs_v1(ModuleName, Docs)
+                {docs_v1, _, _, _, _, _, Entries} = Docs,
+                Parameters = function_parameters(Entries),
+                Rendered = render_docs_v1(ModuleName, Docs, Parameters),
+                Rendered#{function_parameters => [
+                    {Name, Arity, Params}
+                 || {{Name, Arity}, {Params, _}} <- maps:to_list(Parameters)
+                ]}
             catch
                 _:_E:_Trace ->
                     #{
@@ -91,7 +99,8 @@ get_docs_for_src_file(FileName) ->
 render_docs_v1(
     _ModuleName,
     {docs_v1, _Anno, _BeamLang, <<"text/markdown">> = _Format, ModuleDoc0, _Metadata, Docs} =
-        _DocsV1
+        _DocsV1,
+    Parameters
 ) ->
     ModuleDoc =
         case ModuleDoc0 of
@@ -126,7 +135,12 @@ render_docs_v1(
                                     FDocEn = <<>>
                             end
                     end,
-                    {NA, FDocEn}
+                    case maps:find(NA, Parameters) of
+                        {ok, {_, Signature}} when FDoc =/= hidden ->
+                            {NA, <<"```erlang\n", Signature/binary, "\n```\n\n", FDocEn/binary>>};
+                        _ ->
+                            {NA, FDocEn}
+                    end
                 end
              || {{function, _N, _A} = KNA, _FAnno, _FSig, FDoc, FMetadata} <- Docs,
                 none =/= kna_to_name_arity(KNA)
@@ -156,7 +170,8 @@ render_docs_v1(
 render_docs_v1(
     ModuleName,
     {docs_v1, _Anno, _BeamLang, <<"application/erlang+html">> = _Format, _ModuleDoc, _Metadata, FunctionDocs} =
-        DocsV1
+        DocsV1,
+    _Parameters
 ) ->
     % Render using a standard, simple format - same as `h(ModuleName)` in the `erl` shell
     % See https://www.erlang.org/doc/man/shell_docs.html#description
@@ -185,6 +200,42 @@ render_docs_v1(
             % No support for type docs in OTP 27
             []
     }.
+
+%% Use the signature chosen by the documentation producer. A Name/Arity
+%% signature or a signature with patterns does not supply a full list of names.
+function_parameters(Docs) ->
+    maps:from_list([
+        {{Name, Arity}, {Params, Signature}}
+     || {{function, Name, Arity}, _, Signatures, _, _} <- Docs,
+        {ok, Params, Signature} <- [signature_parameters(Signatures, Name, Arity)]
+    ]).
+
+signature_parameters([], _, _) ->
+    error;
+signature_parameters([Signature | Rest], Name, Arity) ->
+    case signature_arguments(Signature, Name, Arity) of
+        {ok, Params} -> {ok, Params, Signature};
+        error -> signature_parameters(Rest, Name, Arity)
+    end.
+
+signature_arguments(Signature, Name, Arity) ->
+    maybe
+        Chars = unicode:characters_to_list(Signature),
+        true ?= is_list(Chars),
+        {ok, Tokens, _} ?= erl_scan:string(Chars ++ "."),
+        {ok, [{call, _, Callee, Args}]} ?= erl_parse:parse_exprs(Tokens),
+        {ok, Name} ?= signature_name(Callee),
+        Arity ?= length(Args),
+        Params = [Var || {var, _, Var} <- Args, Var =/= '_'],
+        Arity ?= length(Params),
+        {ok, Params}
+    else
+        _ -> error
+    end.
+
+signature_name({atom, _, Name}) -> {ok, Name};
+signature_name({remote, _, {atom, _, _}, {atom, _, Name}}) -> {ok, Name};
+signature_name(_) -> error.
 
 -spec kna_to_name_arity({atom(), atom(), arity()} | none) -> {atom(), arity()} | none.
 kna_to_name_arity(none) ->

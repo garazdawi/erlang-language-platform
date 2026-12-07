@@ -25,7 +25,65 @@ pub(crate) fn get_doc_for_token(
 
 #[cfg(test)]
 mod tests {
+    use elp_ide_db::RootDatabase;
+    use elp_ide_db::elp_base_db::RootQueryDb;
+    use elp_ide_db::elp_base_db::assert_eq_expected;
+    use elp_ide_db::elp_base_db::fixture::WithFixture;
+    use elp_ide_db::find_best_token;
+    use hir::Semantic;
+    use salsa::Setter;
+
     use crate::fixture;
+    use crate::inlay_hints::InlayHintsConfig;
+    use crate::inlay_hints::inlay_hints;
+
+    #[test]
+    fn otp_lists_supply_hover_docs_and_inlay_hints() {
+        let (mut db, fixture) = RootDatabase::with_fixture(
+            r#"
+//- /src/caller.erl
+-module(caller).
+run() ->
+    lists:dupli~cate(2, item),
+    lists:nth(1, [item]).
+//- /stdlib/src/lists.erl app:stdlib
+-module(lists).
+-export([duplicate/2, nth/2]).
+duplicate(Count, Value) -> {Count, Value}.
+nth(Index, Items) -> {Index, Items}.
+"#,
+        );
+        // The stub supplies definitions for resolution. The running OTP
+        // service supplies documentation from its own stdlib BEAM.
+        let lists_file = fixture.files[1];
+        let app = db.file_app(lists_file).unwrap();
+        let ebin = app.dir_path(&db).join("ebin");
+        app.set_ebin(&mut db).to(Some(ebin));
+
+        let position = fixture.position();
+        let sema = Semantic::new(&db);
+        let token = find_best_token(&sema, position).unwrap();
+        let docs = super::get_doc_for_token(&db, &sema, &token).unwrap();
+        let (_, description) = docs
+            .markdown_text()
+            .split_once("```erlang\nduplicate(N, Elem)\n```")
+            .expect("hover should show the OTP signature");
+        assert!(
+            !description.trim().is_empty(),
+            "hover should show the OTP description"
+        );
+
+        let hints = inlay_hints(
+            &db,
+            position.file_id,
+            None,
+            &InlayHintsConfig {
+                parameter_hints: true,
+            },
+        );
+        let labels: Vec<_> = hints.iter().map(|hint| hint.label.to_string()).collect();
+        assert_eq_expected!(vec!["N", "Elem", "N", "List"], labels);
+    }
 
     #[track_caller]
     fn check(fixture: &str, expected: &str) {
