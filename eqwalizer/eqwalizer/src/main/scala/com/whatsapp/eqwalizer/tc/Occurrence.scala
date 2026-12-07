@@ -902,7 +902,7 @@ final class Occurrence(pipelineContext: PipelineContext) {
     (t1, t2) match {
       case (t, s) if subtype.gradualSubType(t, s) =>
         NoneType
-      case (rt: RemoteType, _) =>
+      case (rt: RemoteType, _) if !util.isExternalOpaque(rt) =>
         val body = util.getTypeDeclBody(rt)
         val removed = remove(body, t2)
         util.refineRemote(rt, body, removed)
@@ -941,6 +941,8 @@ final class Occurrence(pipelineContext: PipelineContext) {
           case + => subtype.meet(t, s)
           case - => remove(t, s)
         }
+      case (rt: RemoteType, _) if util.isExternalOpaque(rt) =>
+        rt
       case (rt: RemoteType, _) =>
         val body = util.getTypeDeclBody(rt)
         val refined = update(body, path, pol, s)

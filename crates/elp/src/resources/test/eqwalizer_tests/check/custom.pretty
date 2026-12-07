@@ -105,7 +105,7 @@ stdout |    │
 stdout |
 stdout | Because in the expression's type:
 stdout |   Here the type is a union type with some valid candidates: 'error' | 'foo' | 'ok'
-stdout |   However the following candidate: integer()
+stdout |   However the following candidate: string()
 stdout |   Differs from the expected type:  atom()
 stdout |
 stdout | error: incompatible_types (See https://fb.me/eqwalizer_errors#incompatible_types)
@@ -631,16 +631,9 @@ stdout | error: incompatible_types (See https://fb.me/eqwalizer_errors#incompati
 stdout |     ┌─ check/src/custom.erl:876:9
 stdout |     │
 stdout | 876 │         not_a_queue
-stdout |     │         ^^^^^^^^^^^
-stdout |     │         │
-stdout |     │         'not_a_queue'.
+stdout |     │         ^^^^^^^^^^^ 'not_a_queue'.
 stdout | Expression has type:   'not_a_queue'
 stdout | Context expected type: queue:queue(dynamic())
-stdout |     │         
-stdout |
-stdout | Because in the expression's type:
-stdout |   Here the type is:     'not_a_queue'
-stdout |   Context expects type: {[dynamic()], [dynamic()]}
 stdout |
 stdout | error: fun_arity_mismatch (See https://fb.me/eqwalizer_errors#fun_arity_mismatch)
 stdout |     ┌─ check/src/custom.erl:883:9
@@ -730,13 +723,7 @@ stdout | Context expected type: queue:queue(Item)
 stdout |     │         
 stdout |
 stdout | Because in the expression's type:
-stdout |   { 
-stdout |     [
-stdout |       Here the type is:     'a' | 'b'
-stdout |       Context expects type: Item
-stdout |       No candidate of the expression's type matches the expected type.
-stdout |     ]
-stdout |   , ['a' | 'b']}
+stdout |   queue:queue/1 requires 'a' | 'b' to be a subtype of Item.
 stdout |
 stdout | error: incompatible_types (See https://fb.me/eqwalizer_errors#incompatible_types)
 stdout |     ┌─ check/src/custom.erl:946:9
@@ -767,13 +754,7 @@ stdout | Context expected type: queue:queue(Item)
 stdout |     │         
 stdout |
 stdout | Because in the expression's type:
-stdout |   { 
-stdout |     [
-stdout |       Here the type is:     'a' | 'b'
-stdout |       Context expects type: Item
-stdout |       No candidate of the expression's type matches the expected type.
-stdout |     ]
-stdout |   , ['a' | 'b']}
+stdout |   queue:queue/1 requires 'a' | 'b' to be a subtype of Item.
 stdout |
 stdout | error: incompatible_types (See https://fb.me/eqwalizer_errors#incompatible_types)
 stdout |     ┌─ check/src/custom.erl:956:9
@@ -804,12 +785,7 @@ stdout | Context expected type: queue:queue(Item)
 stdout |     │         
 stdout |
 stdout | Because in the expression's type:
-stdout |   { 
-stdout |     [
-stdout |       Here the type is:     'a'
-stdout |       Context expects type: Item
-stdout |     ]
-stdout |   , ['a']}
+stdout |   queue:queue/1 requires 'a' to be a subtype of Item.
 stdout |
 stdout | error: clause_not_covered (See https://fb.me/eqwalizer_errors#clause_not_covered)
 stdout |     ┌─ check/src/custom.erl:962:1
@@ -2022,13 +1998,10 @@ stdout | Context expected type: queue:queue(integer())
 stdout |      │   ╰─────' 
 stdout |
 stdout | Because in the expression's type:
-stdout |   { 
-stdout |     [
-stdout |       Here the type is a union type with some valid candidates: integer()
-stdout |       However the following candidate: atom()
-stdout |       Differs from the expected type:  integer()
-stdout |     ]
-stdout |   , [atom() | integer()]}
+stdout |   Type arguments of queue:queue/1 fail this subtype check:
+stdout |     Here the type is a union type with some valid candidates: integer()
+stdout |     However the following candidate: atom()
+stdout |     Differs from the expected type:  integer()
 stdout |
 stdout | error: incompatible_types (See https://fb.me/eqwalizer_errors#incompatible_types)
 stdout |      ┌─ check/src/custom.erl:2345:5

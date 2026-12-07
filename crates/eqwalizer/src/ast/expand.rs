@@ -763,6 +763,7 @@ impl StubExpander<'_> {
                 let id = ast::Id { name, arity: 0 };
                 let decl = TypeDecl {
                     nominal: false,
+                    opaque: false,
                     pos: pos.clone(),
                     id: id.clone(),
                     params: vec![],

@@ -10,48 +10,59 @@ stdout | Context expected type: sets:set({'ok', 'ok'})
 stdout |    │   
 stdout |
 stdout | Because in the expression's type:
-stdout |   The type is a union type with some valid candidates: sets:set_v1({'ok', 'error'})
-stdout |   However, the following candidate doesn't match:
-stdout |   Here the type is:     #{{ok, error} => ...}
-stdout |   Context expects type: #{...}
-stdout |   The expected map has no corresponding key for: {ok, error}.
+stdout |   Type arguments of sets:set/1 fail this subtype check:
+stdout |     { 'ok', 
+stdout |       Here the type is:     'error'
+stdout |       Context expects type: 'ok'
+stdout |     }
+stdout |
+stdout | error: incompatible_types (See https://fb.me/eqwalizer_errors#incompatible_types)
+stdout |    ┌─ check/src/opaque.erl:26:19
+stdout |    │
+stdout | 26 │ test1_neg({X}) -> X.
+stdout |    │                   ^ X.
+stdout | Expression has type:   term()
+stdout | Context expected type: 'ok'
+stdout |
+stdout | error: incompatible_types (See https://fb.me/eqwalizer_errors#incompatible_types)
+stdout |    ┌─ check/src/opaque.erl:29:27
+stdout |    │
+stdout | 29 │ test2_neg(X=#{a := b}) -> X.
+stdout |    │                           ^ X.
+stdout | Expression has type:   #{a := 'b', term() => term()} & #{a := term(), term() => term()} & misc:o()
+stdout | Context expected type: 'ok'
+stdout |
+stdout | error: incompatible_types (See https://fb.me/eqwalizer_errors#incompatible_types)
+stdout |    ┌─ check/src/opaque.erl:32:17
+stdout |    │
+stdout | 32 │ test3_neg(X) -> X.
+stdout |    │                 ^ X.
+stdout | Expression has type:   misc:o()
+stdout | Context expected type: tuple()
 stdout |
 stdout | error: incompatible_types (See https://fb.me/eqwalizer_errors#incompatible_types)
 stdout |    ┌─ check/src/opaque.erl:57:11
 stdout |    │
 stdout | 57 │           X2
-stdout |    │           ^^
-stdout |    │           │
-stdout |    │           X2.
-stdout | Expression has type:   misc:o()
+stdout |    │           ^^ X2.
+stdout | Expression has type:   misc:o() & tuple()
 stdout | Context expected type: none()
-stdout |    │           
 stdout |
-stdout | Because in the expression's type:
-stdout |   Here the type is:     {'ok'}
-stdout |   Context expects type: none()
-stdout |
-stdout | error: clause_not_covered (See https://fb.me/eqwalizer_errors#clause_not_covered)
-stdout |    ┌─ check/src/opaque.erl:86:1
-stdout |    │  
-stdout | 86 │ ╭ test10({rec_w_opaque_field,
-stdout | 87 │ │   {_, _}}
-stdout | 88 │ │ ) -> ok.
-stdout |    │ ╰───────^ Clause is not covered by spec
+stdout | error: incompatible_types (See https://fb.me/eqwalizer_errors#incompatible_types)
+stdout |    ┌─ check/src/opaque.erl:63:3
+stdout |    │
+stdout | 63 │   Res.
+stdout |    │   ^^^ Res.
+stdout | Expression has type:   misc:o()
+stdout | Context expected type: tuple()
 stdout |
 stdout | error: incompatible_types (See https://fb.me/eqwalizer_errors#incompatible_types)
 stdout |    ┌─ check/src/opaque.erl:95:6
 stdout |    │
 stdout | 95 │ ) -> X.
 stdout |    │      ^ X.
-stdout | Expression has type:   'ok'
+stdout | Expression has type:   term()
 stdout | Context expected type: {'ok'}
-stdout |
-stdout | error: clause_not_covered (See https://fb.me/eqwalizer_errors#clause_not_covered)
-stdout |     ┌─ check/src/opaque.erl:104:1
-stdout |     │
-stdout | 104 │ test13_neg(_) -> false.
-stdout |     │ ^^^^^^^^^^^^^^^^^^^^^^ Clause is not covered by spec
 stdout |
 stdout | error: incompatible_types (See https://fb.me/eqwalizer_errors#incompatible_types)
 stdout |     ┌─ check/src/opaque.erl:107:18
@@ -60,6 +71,22 @@ stdout | 107 │ test14_neg(X) -> X =:= {ok}.
 stdout |     │                  ^^^^^^^^^^ _ =:= _.
 stdout | Expression has type:   boolean()
 stdout | Context expected type: 'true'
+stdout |
+stdout | error: incompatible_types (See https://fb.me/eqwalizer_errors#incompatible_types)
+stdout |     ┌─ check/src/opaque.erl:120:18
+stdout |     │
+stdout | 120 │ test17_neg(X) -> X.
+stdout |     │                  ^
+stdout |     │                  │
+stdout |     │                  X.
+stdout | Expression has type:   'a' | misc:o()
+stdout | Context expected type: 'a' | {'ok'}
+stdout |     │                  
+stdout |
+stdout | Because in the expression's type:
+stdout |   Here the type is a union type with some valid candidates: 'a'
+stdout |   However the following candidate: misc:o()
+stdout |   Differs from the expected type:  'a' | {'ok'}
 stdout |
 stdout | error: incompatible_types (See https://fb.me/eqwalizer_errors#incompatible_types)
 stdout |     ┌─ check/src/opaque.erl:125:18
@@ -75,7 +102,7 @@ stdout |
 stdout | Because in the expression's type:
 stdout |   Here the type is a union type with some valid candidates: misc:o()
 stdout |   However the following candidate: 'a'
-stdout |   Differs from the expected type:  {'ok'}
+stdout |   Differs from the expected type:  misc:o()
 stdout |
 stdout | error: incompatible_types (See https://fb.me/eqwalizer_errors#incompatible_types)
 stdout |     ┌─ check/src/opaque.erl:135:18
@@ -91,7 +118,7 @@ stdout |
 stdout | Because in the expression's type:
 stdout |   Here the type is a union type with some valid candidates: misc:o()
 stdout |   However the following candidate: 'a'
-stdout |   Differs from the expected type:  {'ok'}
+stdout |   Differs from the expected type:  misc:o()
 stdout |
 stdout | error: type_alias_is_non_productive (See https://fb.me/eqwalizer_errors#type_alias_is_non_productive)
 stdout |     ┌─ check/src/opaque.erl:150:1
@@ -113,26 +140,29 @@ stdout | 156 │ ╭ -spec use_o_cycle2(opaque:o_cycle()) ->
 stdout | 157 │ │   misc:o_cycle().
 stdout |     │ ╰────────────────^ use_o_cycle2/1 (transitively) references types with invalid definitions: misc:o_cycle/0, o_cycle/0
 stdout |
-stdout | error: clause_not_covered (See https://fb.me/eqwalizer_errors#clause_not_covered)
-stdout |     ┌─ check/src/opaque.erl:236:1
-stdout |     │  
-stdout | 236 │ ╭ test29_neg(X) when X =:= {1.0} ->
-stdout | 237 │ │   ok.
-stdout |     │ ╰────^ Clause is not covered by spec
+stdout | error: incompatible_types (See https://fb.me/eqwalizer_errors#incompatible_types)
+stdout |     ┌─ check/src/opaque.erl:171:3
+stdout |     │
+stdout | 171 │   X.
+stdout |     │   ^ X.
+stdout | Expression has type:   misc:o()
+stdout | Context expected type: {'ok'}
 stdout |
-stdout | error: clause_not_covered (See https://fb.me/eqwalizer_errors#clause_not_covered)
-stdout |     ┌─ check/src/opaque.erl:240:1
-stdout |     │  
-stdout | 240 │ ╭ test30_neg(X) when X =:= "" ->
-stdout | 241 │ │   ok.
-stdout |     │ ╰────^ Clause is not covered by spec
+stdout | error: expected_fun_type (See https://fb.me/eqwalizer_errors#expected_fun_type)
+stdout |     ┌─ check/src/opaque.erl:269:8
+stdout |     │
+stdout | 269 │   case F() of
+stdout |     │        ^ F.
+stdout | Expected fun type with arity 0
+stdout | Got: misc:int_result_o()
 stdout |
-stdout | error: clause_not_covered (See https://fb.me/eqwalizer_errors#clause_not_covered)
-stdout |     ┌─ check/src/opaque.erl:256:1
-stdout |     │  
-stdout | 256 │ ╭ test34_neg(X) when X =:= <<>> ->
-stdout | 257 │ │   ok.
-stdout |     │ ╰────^ Clause is not covered by spec
+stdout | error: expected_fun_type (See https://fb.me/eqwalizer_errors#expected_fun_type)
+stdout |     ┌─ check/src/opaque.erl:283:8
+stdout |     │
+stdout | 283 │   case F() of
+stdout |     │        ^ F.
+stdout | Expected fun type with arity 0
+stdout | Got: misc:int_result_o()
 stdout |
 stdout | error: unbound_type_var (See https://fb.me/eqwalizer_errors#unbound_type_var)
 stdout |     ┌─ check/src/opaque.erl:288:1
@@ -146,4 +176,4 @@ stdout |     │
 stdout | 290 │ -opaque o_trans_invalid() :: invalid().
 stdout |     │ ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ o_trans_invalid/0 (transitively) references type with invalid definition: invalid/0
 stdout |
-stdout | 16 ERRORS
+stdout | 19 ERRORS

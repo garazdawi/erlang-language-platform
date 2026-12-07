@@ -247,6 +247,7 @@ impl TypeConverter {
         let body = result.map_err(TypeConversionError::ErrorInTypeDecl)?;
         Ok(TypeDecl {
             nominal: decl.nominal,
+            opaque: decl.opaque,
             id: decl.id,
             params,
             body,

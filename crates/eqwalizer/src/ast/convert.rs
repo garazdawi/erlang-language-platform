@@ -464,6 +464,7 @@ impl Converter {
                         .collect::<Result<Vec<_>, _>>()?;
                     return Ok(Some(ExternalForm::ExternalTypeDecl(ExternalTypeDecl {
                         nominal: kind == "nominal",
+                        opaque: kind == "opaque",
                         pos,
                         id,
                         params,

@@ -347,7 +347,7 @@ class Narrow(pipelineContext: PipelineContext) {
       Right(NoneType)
     case DynamicType =>
       Right(DynamicType)
-    case AnyTupleType =>
+    case AnyTupleType | AnyType =>
       Right(AnyType)
     case BoundedDynamicType(t) if subtype.subType(t, AnyTupleType) =>
       Right(BoundedDynamicType(getTupleElement(t, idx).getOrElse(NoneType)))
@@ -388,7 +388,7 @@ class Narrow(pipelineContext: PipelineContext) {
       Right(NoneType)
     case DynamicType =>
       Right(DynamicType)
-    case AnyTupleType =>
+    case AnyTupleType | AnyType =>
       Right(AnyTupleType)
     case BoundedDynamicType(t) if subtype.subType(t, AnyTupleType) =>
       Right(BoundedDynamicType(setTupleElement(t, idx, elemT).getOrElse(NoneType)))
@@ -432,7 +432,7 @@ class Narrow(pipelineContext: PipelineContext) {
       NoneType
     case DynamicType =>
       DynamicType
-    case AnyTupleType =>
+    case AnyTupleType | AnyType =>
       AnyType
     case BoundedDynamicType(t) if subtype.subType(t, AnyTupleType) =>
       BoundedDynamicType(getAllTupleElements(t))
@@ -507,7 +507,7 @@ class Narrow(pipelineContext: PipelineContext) {
           .collectFirst { case (f, i) if f.name == fieldName => i + 1 }
           .map(argTys(_))
           .getOrElse(field.tp)
-      case AnyTupleType =>
+      case AnyTupleType | AnyType =>
         AnyType
       case DynamicType | FreeVarType(_) =>
         field.tp

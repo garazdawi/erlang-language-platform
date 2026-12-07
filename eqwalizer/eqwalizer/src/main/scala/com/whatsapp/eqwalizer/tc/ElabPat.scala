@@ -53,7 +53,7 @@ final class ElabPat(pipelineContext: PipelineContext) {
     // Shape-based patterns project fields from the body. The matched value
     // itself still has its original identity, for example in X = {Field}.
     val retained =
-      if (matched != t && pipelineContext.util.hasNominalHead(t)) subtype.meet(t, matched)
+      if (matched != t && pipelineContext.util.hasNamedHead(t)) subtype.meet(t, matched)
       else matched
     (retained, refinedEnv)
   }

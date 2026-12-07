@@ -39,6 +39,14 @@ stdout | Expression has type:   {fun((dynamic()) -> dynamic())}
 stdout | Context expected type: fun(('a') -> 'b') | fun(('a') -> 'c')
 stdout |
 stdout | error: incompatible_types (See https://fb.me/eqwalizer_errors#incompatible_types)
+stdout |     ┌─ check/src/overloaded.erl:141:5
+stdout |     │
+stdout | 141 │     Map.
+stdout |     │     ^^^ Map.
+stdout | Expression has type:   #{term() => term()} & maps:iterator(Key, Value)
+stdout | Context expected type: #{Key => Value}
+stdout |
+stdout | error: incompatible_types (See https://fb.me/eqwalizer_errors#incompatible_types)
 stdout |     ┌─ check/src/overloaded.erl:198:37
 stdout |     │
 stdout | 198 │ overlap_neg_1(X) when is_atom(X) -> 1;
@@ -115,4 +123,4 @@ stdout |     │     ^^^^^^^^ swap('ok').
 stdout | Expression has type:   binary()
 stdout | Context expected type: number()
 stdout |
-stdout | 13 ERRORS
+stdout | 14 ERRORS

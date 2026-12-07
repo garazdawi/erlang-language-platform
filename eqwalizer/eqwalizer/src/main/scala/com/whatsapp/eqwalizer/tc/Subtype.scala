@@ -109,7 +109,9 @@ class Subtype(pipelineContext: PipelineContext) {
       case (_, BoundedDynamicType(bound)) =>
         subType(t1, bound, seen)
 
-      case (left: RemoteType, right: RemoteType) if util.isNominal(left) || util.isNominal(right) =>
+      case (left: RemoteType, right: RemoteType) if left.id == right.id && util.isExternalOpaque(left) =>
+        util.opaqueBounds(left, right).forall { case (l, r) => subType(l, r, seen + (t1 -> t2)) }
+      case (left: RemoteType, right: RemoteType) if util.hasIdentity(left) || util.hasIdentity(right) =>
         util.compareRemote(left, right, false)(subType(_, _, seen + (t1 -> t2)))
       case (rt: RemoteType, _) if util.unfoldBeforeConnectives(rt, t2) =>
         val body = util.getTypeDeclBody(rt)
@@ -130,7 +132,7 @@ class Subtype(pipelineContext: PipelineContext) {
         ty1.argTys.zipWithIndex.exists { case (elem, i) => isExpandable(elem) && subtypeTuple(elem, ty2, i, ty1, seen) }
 
       case (InterType(tys1), _) =>
-        util.intersectionFacets(tys1, nominalOnly = util.hasNominalHead(t2)).exists(subType(_, t2, seen))
+        util.intersectionFacets(tys1, namedOnly = util.hasNamedHead(t2)).exists(subType(_, t2, seen))
 
       case (_, UnionType(tys2)) =>
         tys2.exists(subType(t1, _, seen)) || {
@@ -294,7 +296,9 @@ class Subtype(pipelineContext: PipelineContext) {
         subTypePol(t1, NoneType, seen)
       case (_, BoundedDynamicType(bound)) if p == + =>
         subTypePol(t1, bound, seen)
-      case (left: RemoteType, right: RemoteType) if util.isNominal(left) || util.isNominal(right) =>
+      case (left: RemoteType, right: RemoteType) if left.id == right.id && util.isExternalOpaque(left) =>
+        util.opaqueBounds(left, right).forall { case (l, r) => subTypePol(l, r, seen + ((t1, t2, p))) }
+      case (left: RemoteType, right: RemoteType) if util.hasIdentity(left) || util.hasIdentity(right) =>
         if (preserveNominals && util.isNominal(left) && util.isNominal(right) && left.id != right.id) false
         else util.compareRemote(left, right, false)(subTypePol(_, _, seen + ((t1, t2, p))))
       case (rt: RemoteType, _) if util.unfoldBeforeConnectives(rt, t2) =>
@@ -313,7 +317,7 @@ class Subtype(pipelineContext: PipelineContext) {
 
       case (InterType(tys1), _) =>
         util
-          .intersectionFacets(tys1, nominalOnly = preserveNominals || util.hasNominalHead(t2))
+          .intersectionFacets(tys1, namedOnly = preserveNominals || util.hasNamedHead(t2))
           .exists(subTypePol(_, t2, seen))
 
       case (_, UnionType(tys2)) =>
@@ -474,9 +478,9 @@ class Subtype(pipelineContext: PipelineContext) {
   // Whether [[subtypeTuple]] can make progress on this component
   private def isExpandable(t: Type): Boolean =
     t match {
-      case _: RemoteType => true
-      case UnionType(_)  => true
-      case _             => false
+      case rt: RemoteType => !util.isExternalOpaque(rt)
+      case UnionType(_)   => true
+      case _              => false
     }
 
   /** Checks whether originalTuple.updated(proj, t1) < t2, by expanding t1 if it is an alias or a union.
@@ -495,7 +499,7 @@ class Subtype(pipelineContext: PipelineContext) {
           val tuple = TupleType(originalTuple.argTys.updated(proj, member))
           t2.tys.exists(subType(tuple, _, seen))
         }
-      case rt: RemoteType =>
+      case rt: RemoteType if !util.isExternalOpaque(rt) =>
         val body = util.getTypeDeclBody(rt)
         subtypeTuple(body, t2, proj, originalTuple, seen)
       case UnionType(tys1) =>
@@ -607,7 +611,9 @@ class Subtype(pipelineContext: PipelineContext) {
       case (AtomLitType(l1), AtomLitType(l2)) =>
         l1 == l2
 
-      case (left: RemoteType, right: RemoteType) if util.isNominal(left) || util.isNominal(right) =>
+      case (left: RemoteType, right: RemoteType) if left.id == right.id && util.isExternalOpaque(left) =>
+        true
+      case (left: RemoteType, right: RemoteType) if util.hasIdentity(left) || util.hasIdentity(right) =>
         util.compareRemote(left, right, false)(mayOverlap(_, _, seen + (t1 -> t2)))
       case (rt: RemoteType, _) =>
         val body = util.getTypeDeclBody(rt)
@@ -754,7 +760,7 @@ class Subtype(pipelineContext: PipelineContext) {
             val met = util.compareRemote(left, right, NoneType: Type)(meetAux(_, _, seen + (t1 -> t2)))
             util.refineRemote(nominal, body, met)
           }
-        case (left: RemoteType, rt: RemoteType) if util.isNominal(left) =>
+        case (left: RemoteType, rt: RemoteType) if util.hasIdentity(left) && !util.hasIdentity(rt) =>
           val body = util.getTypeDeclBody(rt)
           if (seen(t1 -> t2) || seen(t2 -> t1)) left
           else meetAux(left, body, seen + (t1 -> t2))
@@ -793,6 +799,10 @@ class Subtype(pipelineContext: PipelineContext) {
           inter(ty1s.toList.map(meetAux(_, t2, seen)))
         case (_, InterType(ty2s)) =>
           inter(ty2s.toList.map(meetAux(t1, _, seen)))
+        case (rt: RemoteType, _) if util.isExternalOpaque(rt) =>
+          InterType(Set(t1, t2))
+        case (_, rt: RemoteType) if util.isExternalOpaque(rt) =>
+          InterType(Set(t1, t2))
         case (TupleType(elems1), TupleType(elems2)) if elems1.size == elems2.size =>
           val elems = elems1.zip(elems2).map { (a, b) => meetAux(a, b, seen) }
           TupleType_*(elems)

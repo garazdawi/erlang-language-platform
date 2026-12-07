@@ -13,7 +13,7 @@ package com.whatsapp.eqwalizer.tc
 import com.whatsapp.eqwalizer.ast.Forms.*
 import com.whatsapp.eqwalizer.ast.Types.*
 import com.whatsapp.eqwalizer.ast.stub.Db
-import com.whatsapp.eqwalizer.ast.{Id, RemoteId, Subst}
+import com.whatsapp.eqwalizer.ast.{Id, RemoteId, Subst, Variance}
 
 class Util(pipelineContext: PipelineContext) {
   private val module = pipelineContext.module
@@ -105,17 +105,32 @@ class Util(pipelineContext: PipelineContext) {
   def isNominal(t: RemoteType): Boolean =
     typeDecl(t.id).exists(_.nominal)
 
-  // Transparent aliases on either side must unfold before a nominal can lose its name.
+  def isExternalOpaque(t: RemoteType): Boolean =
+    t.id.module != module && typeDecl(t.id).exists(_.opaque)
+
+  def hasIdentity(t: RemoteType): Boolean =
+    isNominal(t) || isExternalOpaque(t)
+
+  // Expose an opaque type's public arguments according to their variance.
+  def opaqueBounds(left: RemoteType, right: RemoteType): List[(Type, Type)] =
+    left.argTys.lazyZip(right.argTys).lazyZip(Variance.paramVariances(left.id)).flatMap {
+      case (_, _, Variance.Constant)      => Nil
+      case (l, r, Variance.Covariant)     => List(l -> r)
+      case (l, r, Variance.Contravariant) => List(r -> l)
+      case (l, r, Variance.Invariant)     => List(l -> r, r -> l)
+    }
+
+  // Transparent aliases on either side must unfold before a named type can lose its identity.
   def unfoldBeforeConnectives(t: RemoteType, other: Type): Boolean =
-    !isNominal(t) || (other match {
+    !isExternalOpaque(t) && (!isNominal(t) || (other match {
       case _: UnionType | _: InterType => false
       case _                           => true
-    })
+    }))
 
-  def hasNominalHead(t: Type): Boolean = {
+  def hasNamedHead(t: Type): Boolean = {
     def loop(current: Type, seen: Set[RemoteId]): Boolean = current match {
       case rt: RemoteType if !seen(rt.id) =>
-        isNominal(rt) || loop(getTypeDeclBody(rt), seen + rt.id)
+        hasIdentity(rt) || loop(getTypeDeclBody(rt), seen + rt.id)
       case UnionType(types) => types.exists(loop(_, seen))
       case InterType(types) => types.exists(loop(_, seen))
       case _                => false
@@ -123,13 +138,13 @@ class Util(pipelineContext: PipelineContext) {
     loop(t, Set.empty)
   }
 
-  // An intersection's structural facet must not hide a nominal facet when
-  // comparing nominal identities or pruning members of a union.
-  def intersectionFacets(types: Set[Type], nominalOnly: Boolean): Set[Type] =
-    if (!nominalOnly) types
+  // An intersection's structural facet must not hide a named facet when
+  // comparing type identities or pruning members of a union.
+  def intersectionFacets(types: Set[Type], namedOnly: Boolean): Set[Type] =
+    if (!namedOnly) types
     else {
-      val nominals = types.filter(hasNominalHead)
-      if (nominals.nonEmpty) nominals else types
+      val named = types.filter(hasNamedHead)
+      if (named.nonEmpty) named else types
     }
 
   def refineRemote(t: RemoteType, body: Type, refined: Type): Type =
@@ -167,23 +182,22 @@ class Util(pipelineContext: PipelineContext) {
     loop(t, Set.empty)
   }
 
-  // At least one of the two references is nominal. Preserve a nominal while
-  // unfolding an alias on the other side. Compare unrelated identities first.
+  // Unfold transparent aliases before comparing named types. Callers handle
+  // two references to the same external opaque through its argument bounds.
   def compareRemote[A](left: RemoteType, right: RemoteType, incompatible: A)(
       compare: (Type, Type) => A
   ): A =
-    if (!isNominal(left)) compare(getTypeDeclBody(left), right)
-    else if (!isNominal(right)) compare(left, getTypeDeclBody(right))
-    else if (left.id == right.id) compare(getTypeDeclBody(left), getTypeDeclBody(right))
-    else if (hasNominalAncestor(left, right.id)) {
-      // A refinement can narrow the body to structure without changing ancestry.
-      val body = getTypeDeclBody(left)
-      compare(body, right)
-    } else if (hasNominalAncestor(right, left.id)) compare(left, getTypeDeclBody(right))
+    if (!hasIdentity(left)) compare(getTypeDeclBody(left), right)
+    else if (!hasIdentity(right)) compare(left, getTypeDeclBody(right))
+    else if (isNominal(left) && left.id == right.id) compare(getTypeDeclBody(left), getTypeDeclBody(right))
+    else if (isNominal(left) && hasNominalAncestor(left, right.id)) compare(getTypeDeclBody(left), right)
+    else if (isNominal(right) && hasNominalAncestor(right, left.id)) compare(left, getTypeDeclBody(right))
     else incompatible
 
   def getTypeDeclBody(t: RemoteType): Type =
-    t.refinement.getOrElse(getTypeDeclBody(t.id, t.argTys))
+    // Shape-based patterns can inspect an opaque value as term().
+    if (isExternalOpaque(t)) AnyType
+    else t.refinement.getOrElse(getTypeDeclBody(t.id, t.argTys))
 
   private def getTypeDeclBody(remoteId: RemoteId, args: List[Type]): Type = {
     remoteId match {
@@ -213,7 +227,7 @@ class Util(pipelineContext: PipelineContext) {
   def flattenUnions(ty: Type): List[Type] = ty match {
     case UnionType(tys) =>
       tys.flatMap(flattenUnions).toList
-    case rt: RemoteType if !isNominal(rt) =>
+    case rt: RemoteType if !hasIdentity(rt) =>
       val body = getTypeDeclBody(rt)
       body match {
         case UnionType(_) => flattenUnions(body)

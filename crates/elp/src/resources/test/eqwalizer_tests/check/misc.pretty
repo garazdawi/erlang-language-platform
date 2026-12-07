@@ -690,8 +690,7 @@ stdout |     │
 stdout |
 stdout | Because in the expression's type:
 stdout |   Here the type is:     []
-stdout |   Context expects type: sets:set_v1(term()) | sets:set_v2(term())
-stdout |   No candidate matches in the expected union.
+stdout |   Context expects type: sets:set(term())
 stdout |
 stdout | error: incompatible_types (See https://fb.me/eqwalizer_errors#incompatible_types)
 stdout |     ┌─ check/src/misc.erl:850:5

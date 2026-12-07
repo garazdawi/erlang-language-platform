@@ -70,7 +70,9 @@ class Constraints(pipelineContext: PipelineContext) {
           Some(List(solveFor.map(n => (n, Constraint(DynamicType, AnyType))).toMap))
         case (_, BoundedDynamicType(bound)) =>
           constrain(ctx, lower, bound, seen)
-        case (left: RemoteType, right: RemoteType) if util.isNominal(left) || util.isNominal(right) =>
+        case (left: RemoteType, right: RemoteType) if left.id == right.id && util.isExternalOpaque(left) =>
+          constrainSeq(ctx, util.opaqueBounds(left, right), seen + (lower -> upper))
+        case (left: RemoteType, right: RemoteType) if util.hasIdentity(left) || util.hasIdentity(right) =>
           util.compareRemote(left, right, Option.empty[List[CMap]])(
             constrain(ctx, _, _, seen + (lower -> upper))
           )
@@ -110,7 +112,7 @@ class Constraints(pipelineContext: PipelineContext) {
             else constrainSeq(ctx, members.map((_, upper)), seen + (lower -> upper))
           }
         case (InterType(tys), _) =>
-          val facets = util.intersectionFacets(tys, nominalOnly = util.hasNominalHead(upper))
+          val facets = util.intersectionFacets(tys, namedOnly = util.hasNamedHead(upper))
           val results = facets.flatMap(constrain(ctx, _, upper, seen)).toList
           if (results.isEmpty)
             None
