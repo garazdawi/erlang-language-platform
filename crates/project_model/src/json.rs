@@ -11,6 +11,7 @@
 extern crate serde;
 
 use std::fs;
+use std::io;
 
 use anyhow::Context;
 use anyhow::Result;
@@ -67,10 +68,23 @@ impl JsonProjectAppData {
         let dir = canonicalize(root_path.join(&self.dir))
             .with_context(|| format!("Checking dir: {}", self.dir))?;
         let ebin = match &self.ebin {
-            Some(ebin) => Some(
-                canonicalize(dir.join(ebin))
-                    .with_context(|| format!("Checking ebin dir: {ebin}"))?,
-            ),
+            Some(ebin) => match canonicalize(dir.join(ebin)) {
+                Ok(path) => Some(path),
+                Err(error)
+                    if error
+                        .downcast_ref::<io::Error>()
+                        .is_some_and(|error| error.kind() == io::ErrorKind::NotFound) =>
+                {
+                    log::debug!(
+                        "Indexing {} without missing ebin directory {ebin}",
+                        self.name
+                    );
+                    None
+                }
+                Err(error) => {
+                    return Err(error).with_context(|| format!("Checking ebin dir: {ebin}"));
+                }
+            },
             None => None,
         };
         let include_dirs = self
@@ -267,6 +281,25 @@ mod tests {
 
     fn abs(p: &str) -> AbsPathBuf {
         fixture_abs_path(p)
+    }
+
+    #[test]
+    fn indexes_source_when_configured_ebin_is_missing() {
+        let temp = TempDir::new();
+        let root = canonicalize(Utf8Path::from_path(temp.path()).unwrap()).unwrap();
+        let expected_src = root.join("app/src");
+        fs::create_dir_all(&expected_src).unwrap();
+        let json: JsonProjectAppData =
+            serde_json::from_str(r#"{"name":"app","dir":"app","ebin":"ebin"}"#).unwrap();
+
+        let app = json.to_project_app_data(&root, false).unwrap();
+        assert_eq_expected!(vec![expected_src], app.abs_src_dirs);
+        assert_eq_expected!(None, app.ebin);
+
+        let expected_ebin = root.join("app/ebin");
+        fs::create_dir(&expected_ebin).unwrap();
+        let app = json.to_project_app_data(&root, false).unwrap();
+        assert_eq_expected!(Some(expected_ebin), app.ebin);
     }
 
     /// `abs_path_buf_to_relative_string` must emit a real `../`-relative path

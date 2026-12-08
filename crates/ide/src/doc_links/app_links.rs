@@ -12,8 +12,10 @@
 
 use std::sync::Arc;
 
+use elp_ide_db::docs::Documentation;
 use elp_ide_db::elp_base_db::FileId;
 use hir::Module;
+use hir::NameArity;
 use hir::Semantic;
 use url::Url;
 
@@ -30,7 +32,8 @@ pub fn module_doc_link(sema: &Semantic, module: &Module) -> Option<String> {
     Some(page.into())
 }
 
-pub(crate) fn links(res: &mut Vec<DocLink>, sema: &Semantic, def: &SymbolDefinition) {
+pub(crate) fn links(res: &mut Vec<DocLink>, docs: &Documentation<'_>, def: &SymbolDefinition) {
+    let sema = docs.sema;
     match def {
         SymbolDefinition::Module(module) => {
             if let Some(uri) = module_doc_link(sema, module) {
@@ -38,25 +41,38 @@ pub(crate) fn links(res: &mut Vec<DocLink>, sema: &Semantic, def: &SymbolDefinit
                 res.push(DocLink { title, uri });
             }
         }
-        SymbolDefinition::Function(function_def) => {
+        SymbolDefinition::Function(function_def) if function_def.exported => {
             let file_id = function_def.file.file_id;
-            if function_def.exported
-                && function_def.has_doc_attribute()
-                && let Some(docs_url) = docs_url(sema, file_id)
-                && let Some(module_name) = sema.module_name(file_id)
-                && let Some(mut page) = module_page(&docs_url, module_name.as_str())
-            {
-                let name = function_def.name.name();
-                let arity = function_def.name.arity();
-                page.set_fragment(Some(&format!("{name}/{arity}")));
-                res.push(DocLink {
-                    title: format!("{}:{name}/{arity}", module_name.as_str()),
-                    uri: page.into(),
+            let link = docs
+                .equiv_doc_target(file_id, &function_def.name)
+                .filter(|target| {
+                    sema.def_map(target.file_id)
+                        .is_function_exported(&target.value)
+                })
+                .and_then(|target| function_doc_link(sema, target.file_id, &target.value))
+                .or_else(|| {
+                    if function_def.has_doc_attribute() {
+                        function_doc_link(sema, file_id, &function_def.name)
+                    } else {
+                        None
+                    }
                 });
-            }
+            res.extend(link);
         }
         _ => (),
     }
+}
+
+fn function_doc_link(sema: &Semantic, file_id: FileId, function: &NameArity) -> Option<DocLink> {
+    let docs_url = docs_url(sema, file_id)?;
+    let module_name = sema.module_name(file_id)?;
+    let mut page = module_page(&docs_url, module_name.as_str())?;
+    let anchor = function.as_label();
+    page.set_fragment(Some(&anchor));
+    Some(DocLink {
+        title: format!("{}:{anchor}", module_name.as_str()),
+        uri: page.into(),
+    })
 }
 
 fn docs_url(sema: &Semantic, file_id: FileId) -> Option<Arc<Url>> {
@@ -76,6 +92,39 @@ fn module_page(docs_url: &Url, module: &str) -> Option<Url> {
 #[cfg(test)]
 mod tests {
     use crate::doc_links::tests::check_links;
+
+    #[test]
+    fn otp_equiv_links_to_the_target_function() {
+        check_links(
+            r#"
+//- otp_apps:stdlib
+//- /src/caller.erl
+-module(caller).
+run() -> lists:s~eq(1, 3).
+"#,
+            vec!["https://erlang.org/doc/man/lists.html#seq/3"],
+        );
+    }
+
+    #[test]
+    fn source_equiv_links_to_the_target_app() {
+        check_links(
+            r#"
+//- /caller/src/caller.erl app:caller docs_url:https://example.com/caller
+-module(caller).
+-export([wrapper/0]).
+-doc #{equiv => target:documented(ok)}.
+wrapper() -> target:documented(ok).
+run() -> wrap~per().
+//- /target/src/target.erl app:target docs_url:https://example.com/target
+-module(target).
+-export([documented/1]).
+-doc "Target description.".
+documented(Value) -> Value.
+"#,
+            vec!["https://example.com/target/target.html#documented/1"],
+        );
+    }
 
     #[test]
     fn a_documented_otp_module_links_to_its_erlang_org_page() {

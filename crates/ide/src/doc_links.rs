@@ -10,6 +10,7 @@
 
 use elp_ide_db::RootDatabase;
 use elp_ide_db::SymbolClass;
+use elp_ide_db::docs::Documentation;
 use elp_ide_db::elp_base_db::FilePosition;
 use elp_syntax::AstNode;
 use hir::InFile;
@@ -39,8 +40,9 @@ pub(crate) fn external_docs(db: &RootDatabase, position: &FilePosition) -> Optio
     let mut doc_links = Vec::new();
     let in_file_token = InFile::new(file_id, token);
     if let Some(class) = SymbolClass::classify(&sema, in_file_token.clone()) {
+        let docs = Documentation::new(db, &sema);
         class.iter().for_each(|def| {
-            app_links::links(&mut doc_links, &sema, &def);
+            app_links::links(&mut doc_links, &docs, &def);
         });
     }
     pragma_links::links(&mut doc_links, node, position);

@@ -20,12 +20,15 @@ use elp_base_db::SourceDatabase;
 use elp_base_db::Upcast;
 use elp_base_db::salsa;
 use elp_erlang_service::DocRequest;
+use elp_erlang_service::FunctionEquiv;
 use elp_syntax::AstNode;
 use elp_syntax::SyntaxToken;
 use elp_syntax::ast;
 use elp_syntax::match_ast;
 use fxhash::FxHashMap;
+use fxhash::FxHashSet;
 use hir::CallDef;
+use hir::FunctionDef;
 use hir::InFile;
 use hir::Name;
 use hir::NameArity;
@@ -182,8 +185,57 @@ impl ToDoc for InFile<&ast::FunctionClause> {
 #[derive(Debug, Clone, Eq, PartialEq)]
 pub struct FileDoc {
     module_doc: Option<Doc>,
+    function_parameters: FxHashMap<NameArity, Vec<String>>,
     function_docs: FxHashMap<NameArity, Doc>,
+    function_equivs: FxHashMap<NameArity, EquivTarget>,
+    compiled_equivs: FxHashMap<NameArity, FunctionEquiv>,
     type_docs: FxHashMap<NameArity, Doc>,
+}
+
+impl FileDoc {
+    fn function_doc_parts(&self, function: &NameArity) -> (Option<&str>, &str) {
+        let text = self
+            .function_docs
+            .get(function)
+            .map_or("", Doc::markdown_text);
+        if self.function_parameters.contains_key(function)
+            && text.starts_with("```erlang\n")
+            && let Some((signature, body)) = text.split_once("\n```\n\n")
+        {
+            return (Some(&text[..signature.len() + "\n```".len()]), body);
+        }
+        (None, text)
+    }
+
+    fn function_doc_with_spec(&self, function: &NameArity, spec: Option<&Doc>) -> Option<Doc> {
+        let Some(spec) = spec else {
+            return self.function_docs.get(function).cloned();
+        };
+        let (_, description) = self.function_doc_parts(function);
+        if description.is_empty() {
+            return Some(spec.clone());
+        }
+        Some(Doc::new(format!(
+            "{}\n\n-----\n\n{description}",
+            spec.markdown_text(),
+        )))
+    }
+}
+
+#[derive(Debug, Clone, Eq, PartialEq)]
+struct EquivTarget {
+    module: Option<Name>,
+    function: NameArity,
+    expression: String,
+}
+
+pub fn documented_parameter_names(db: &dyn DocDatabase, def: &FunctionDef) -> Option<Vec<String>> {
+    let file_id = def.file.file_id;
+    db.file_app(file_id)?.ebin(db).as_ref()?;
+    db.file_doc(file_id)
+        .function_parameters
+        .get(&def.name)
+        .cloned()
 }
 
 // TODO Add an input so we know when to invalidate?
@@ -261,7 +313,123 @@ impl Documentation<'_> {
 
     fn function_doc(&self, file_id: FileId, function: NameArity) -> Option<Doc> {
         let file_docs = self.file_doc(file_id);
-        file_docs.function_docs.get(&function).map(|d| d.to_owned())
+        if let Some(target) = self.resolve_equiv(file_id, &function) {
+            let target_docs = self.file_doc(target.file_id);
+            let expression = file_docs
+                .function_equivs
+                .get(&function)
+                .map(|target| target.expression.as_str());
+            if let Some(equiv) = target_docs.compiled_equivs.get(&target.value) {
+                return Some(self.compiled_equiv_doc(
+                    target.file_id,
+                    equiv,
+                    expression.unwrap_or(&equiv.expression),
+                ));
+            }
+            if let Some(expression) = expression {
+                let specs = self.db.file_specs(target.file_id);
+                let (signature, body) = target_docs.function_doc_parts(&target.value);
+                if let Some(header) = specs
+                    .get(&target.value)
+                    .map(Doc::markdown_text)
+                    .or(signature)
+                {
+                    return Some(equiv_hover(header, expression, body));
+                }
+                if let (Some(note), Some(target_doc)) = (
+                    file_docs.function_docs.get(&function),
+                    target_docs.function_docs.get(&target.value),
+                ) {
+                    return Some(Doc::new(format!(
+                        "{}\n\n-----\n\n{}",
+                        note.markdown_text(),
+                        target_doc.markdown_text(),
+                    )));
+                }
+            }
+        }
+        let specs = self.db.file_specs(file_id);
+        file_docs.function_doc_with_spec(&function, specs.get(&function))
+    }
+
+    /// The documented function to link to when hover follows equivalence metadata.
+    pub fn equiv_doc_target(
+        &self,
+        file_id: FileId,
+        function: &NameArity,
+    ) -> Option<InFile<NameArity>> {
+        let target = self.resolve_equiv(file_id, function)?;
+        let target_docs = self.file_doc(target.file_id);
+        if let Some(equiv) = target_docs.compiled_equivs.get(&target.value) {
+            self.compiled_equiv_target(target.file_id, equiv)
+        } else {
+            // A source spec alone does not establish that an online doc page exists.
+            target_docs
+                .function_docs
+                .get(&target.value)
+                .filter(|doc| !doc.markdown_text().is_empty())
+                .map(|_| target)
+        }
+    }
+
+    fn resolve_equiv(&self, file_id: FileId, function: &NameArity) -> Option<InFile<NameArity>> {
+        let file_docs = self.file_doc(file_id);
+        if file_docs.compiled_equivs.contains_key(function) {
+            return Some(InFile::new(file_id, function.clone()));
+        }
+        let mut target = file_docs.function_equivs.get(function)?.clone();
+        let mut seen = FxHashSet::from_iter([(file_id, function.clone())]);
+        let mut file_id = file_id;
+        loop {
+            if let Some(module) = &target.module {
+                file_id = self
+                    .sema
+                    .resolve_module_name(file_id, module.as_str())?
+                    .file
+                    .file_id;
+            }
+            if !seen.insert((file_id, target.function.clone())) {
+                return None;
+            }
+            let file_docs = self.file_doc(file_id);
+            if let Some(next) = file_docs.function_equivs.get(&target.function) {
+                target = next.clone();
+            } else {
+                return Some(InFile::new(file_id, target.function));
+            }
+        }
+    }
+
+    fn compiled_equiv_target(
+        &self,
+        file_id: FileId,
+        equiv: &FunctionEquiv,
+    ) -> Option<InFile<NameArity>> {
+        let module = self.sema.resolve_module_name(file_id, &equiv.module)?;
+        let (name, arity) = &equiv.function;
+        Some(InFile::new(
+            module.file.file_id,
+            NameArity::new(Name::from_erlang_service(name), *arity),
+        ))
+    }
+
+    fn compiled_equiv_doc(&self, file_id: FileId, equiv: &FunctionEquiv, expression: &str) -> Doc {
+        let spec = self
+            .compiled_equiv_target(file_id, equiv)
+            .and_then(|target| {
+                self.db
+                    .file_specs(target.file_id)
+                    .get(&target.value)
+                    .cloned()
+            });
+        let signature;
+        let header = if let Some(spec) = &spec {
+            spec.markdown_text()
+        } else {
+            signature = format!("```erlang\n{}\n```", equiv.signature);
+            &signature
+        };
+        equiv_hover(header, expression, &equiv.description)
     }
 
     fn type_doc(&self, file_id: FileId, ty: NameArity) -> Option<Doc> {
@@ -273,6 +441,14 @@ impl Documentation<'_> {
         let file_docs = self.file_doc(file_id);
         file_docs.module_doc.clone()
     }
+}
+
+fn equiv_hover(header: &str, expression: &str, description: &str) -> Doc {
+    Doc::new(
+        format!("{header}\n\n> Equivalent to `{expression}`\n\n{description}")
+            .trim_end()
+            .to_owned(),
+    )
 }
 
 // Some(true) -> the file's docs come from its compiled module (EEP-48)
@@ -297,10 +473,12 @@ fn get_file_docs(db: &dyn DocDatabase, file_id: FileId) -> Arc<FileDoc> {
     } else {
         eep59::file_docs(db.upcast(), file_id)
     };
-    let specs = get_file_function_specs(db.upcast(), file_id);
     Arc::new(FileDoc {
         module_doc: descriptions.module_doc,
-        function_docs: merge_descriptions_and_specs(descriptions.function_docs, specs),
+        function_parameters: descriptions.function_parameters,
+        function_equivs: descriptions.function_equivs,
+        compiled_equivs: descriptions.compiled_equivs,
+        function_docs: descriptions.function_docs,
         type_docs: merge_type_definitions_and_descriptions(db, file_id, descriptions.type_docs),
     })
 }
@@ -308,32 +486,6 @@ fn get_file_docs(db: &dyn DocDatabase, file_id: FileId) -> Arc<FileDoc> {
 fn get_file_specs(db: &dyn DocDatabase, file_id: FileId) -> Arc<FxHashMap<NameArity, Doc>> {
     let specs = get_file_function_specs(db.upcast(), file_id);
     Arc::new(specs)
-}
-
-fn merge_descriptions_and_specs(
-    descriptions: FxHashMap<NameArity, Doc>,
-    specs: FxHashMap<NameArity, Doc>,
-) -> FxHashMap<NameArity, Doc> {
-    let all_keys = descriptions.keys().chain(specs.keys());
-
-    all_keys
-        .map(|na| match (descriptions.get(na), specs.get(na)) {
-            (Some(desc), Some(spec)) => (
-                na.clone(),
-                Doc::new(format!(
-                    "{}\n\n-----\n\n{}",
-                    spec.markdown_text(),
-                    desc.markdown_text()
-                )),
-            ),
-            (Some(desc), None) => (na.clone(), desc.clone()),
-            (None, Some(spec)) => (na.clone(), spec.clone()),
-            (None, None) => (
-                na.clone(),
-                Doc::new("_No documentation available_".to_string()),
-            ),
-        })
-        .collect::<FxHashMap<NameArity, Doc>>()
 }
 
 fn merge_type_definitions_and_descriptions(
@@ -387,7 +539,10 @@ impl DocLoader for crate::RootDatabase {
             log::error!("No corresponding appdata found for file, so no docs can be loaded");
             return FileDoc {
                 module_doc: None,
+                function_parameters: FxHashMap::default(),
                 function_docs: FxHashMap::default(),
+                function_equivs: FxHashMap::default(),
+                compiled_equivs: FxHashMap::default(),
                 type_docs: FxHashMap::default(),
             };
         };
@@ -405,9 +560,30 @@ impl DocLoader for crate::RootDatabase {
             erlang_service.request_doc(doc_request, || src_db.unwind_if_revision_cancelled());
         match raw_doc {
             Ok(d) => FileDoc {
+                function_equivs: FxHashMap::default(),
+                compiled_equivs: d
+                    .function_equivs
+                    .into_iter()
+                    .map(|((name, arity), equiv)| {
+                        (
+                            NameArity::new(Name::from_erlang_service(&name), arity),
+                            equiv,
+                        )
+                    })
+                    .collect(),
                 module_doc: Some(Doc {
                     markdown_text: d.module_doc,
                 }),
+                function_parameters: d
+                    .function_parameters
+                    .into_iter()
+                    .map(|((name, arity), parameters)| {
+                        (
+                            NameArity::new(Name::from_erlang_service(&name), arity),
+                            parameters,
+                        )
+                    })
+                    .collect(),
                 function_docs: d
                     .function_docs
                     .into_iter()
@@ -431,7 +607,10 @@ impl DocLoader for crate::RootDatabase {
             },
             Err(_) => FileDoc {
                 module_doc: None,
+                function_parameters: FxHashMap::default(),
                 function_docs: FxHashMap::default(),
+                function_equivs: FxHashMap::default(),
+                compiled_equivs: FxHashMap::default(),
                 type_docs: FxHashMap::default(),
             },
         }

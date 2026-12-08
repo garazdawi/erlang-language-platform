@@ -8,6 +8,8 @@
  * above-listed licenses.
  */
 
+use elp_ide_db::RootDatabase;
+use elp_ide_db::docs::documented_parameter_names;
 use elp_ide_db::elp_base_db::FileId;
 use elp_syntax::TextRange;
 use hir::AnyExpr;
@@ -26,6 +28,7 @@ use crate::InlayKind;
 
 pub(super) fn hints(
     res: &mut Vec<InlayHint>,
+    db: &RootDatabase,
     sema: &Semantic,
     config: &InlayHintsConfig,
     file_id: FileId,
@@ -45,37 +48,50 @@ pub(super) fn hints(
             },
             (),
             &mut |acc, clause_id, ctx| {
-                if let AnyExpr::Expr(Expr::Call { target, args }) = ctx.item {
-                    // Do not produce hints if inside a macro
-                    if ctx.in_macro.is_none() {
-                        let arity = args.len() as u32;
-                        let body = &function_body.body(clause_id);
-                        if let Some(call_def) = target.resolve_call(arity, sema, file_id, body) {
-                            let param_names = &call_def.function_clauses[0].param_names;
-                            for (param_name, arg) in param_names.iter().zip(args) {
-                                if should_hint(param_name, &body[arg])
-                                    && let Some(arg_range) =
-                                        function_body.range_for_expr(clause_id, arg)
-                                    && (range_limit.is_none()
-                                        || range_limit
-                                            .expect("guarded by is_none check above")
-                                            .contains_range(arg_range.range))
-                                    && let ParamName::Name(param_name) = param_name
-                                    && arg_range.file_id == file_id
-                                {
-                                    let hint = InlayHint {
-                                        range: arg_range.range,
-                                        kind: InlayKind::Parameter,
-                                        label: InlayHintLabel::simple(
-                                            param_name.as_str(),
-                                            None,
-                                            None,
-                                        ),
-                                    };
-                                    res.push(hint);
-                                }
-                            }
-                        }
+                let AnyExpr::Expr(Expr::Call { target, args }) = ctx.item else {
+                    return acc;
+                };
+                // Do not produce hints inside a macro.
+                if ctx.in_macro.is_some() {
+                    return acc;
+                }
+                let mut visible_args = args
+                    .iter()
+                    .enumerate()
+                    .filter_map(|(index, arg)| {
+                        let range = function_body.range_for_expr(clause_id, *arg)?;
+                        (range.file_id == file_id
+                            && range_limit.is_none_or(|limit| limit.contains_range(range.range)))
+                        .then_some((index, *arg, range.range))
+                    })
+                    .peekable();
+                if visible_args.peek().is_none() {
+                    return acc;
+                }
+                let body = &function_body.body(clause_id);
+                let Some(call_def) = target.resolve_call(args.len() as u32, sema, file_id, body)
+                else {
+                    return acc;
+                };
+                let documented_names = documented_parameter_names(db, &call_def);
+                let clause = call_def.function_clauses.first();
+                for (index, arg, range) in visible_args {
+                    let param_name = documented_names
+                        .as_ref()
+                        .and_then(|names| names.get(index))
+                        .map(String::as_str)
+                        .or_else(|| match clause?.param_names.get(index)? {
+                            ParamName::Name(name) => Some(name.as_str()),
+                            ParamName::Default(_) => None,
+                        });
+                    if let Some(param_name) = param_name
+                        && should_hint(param_name, &body[arg])
+                    {
+                        res.push(InlayHint {
+                            range,
+                            kind: InlayKind::Parameter,
+                            label: InlayHintLabel::simple(param_name, None, None),
+                        });
                     }
                 }
                 acc
@@ -85,24 +101,22 @@ pub(super) fn hints(
     Some(())
 }
 
-fn should_hint(param_name: &ParamName, expr: &Expr) -> bool {
-    match param_name {
-        ParamName::Name(name) => {
-            if let Some(var) = expr.as_var() {
-                let var_name = &var.as_string();
-                let normalized_name = name.as_str().trim_start_matches('_');
-                var_name != normalized_name
-            } else {
-                true
-            }
-        }
-        ParamName::Default(_) => false,
+fn should_hint(param_name: &str, expr: &Expr) -> bool {
+    if let Some(var) = expr.as_var() {
+        var.as_string() != param_name.trim_start_matches('_')
+    } else {
+        true
     }
 }
 
 #[cfg(test)]
 mod tests {
+    use elp_ide_db::elp_base_db::assert_eq_expected;
+    use elp_ide_db::elp_base_db::fixture::WithFixture;
+
+    use crate::RootDatabase;
     use crate::inlay_hints::InlayHintsConfig;
+    use crate::inlay_hints::inlay_hints;
     use crate::inlay_hints::tests::check_with_config;
 
     #[track_caller]
@@ -129,6 +143,31 @@ main() -> sum(1,
             ).
 "#,
         );
+    }
+
+    #[test]
+    fn param_hints_keep_argument_positions_when_range_skips_first_argument() {
+        let (db, range) = RootDatabase::with_range(
+            r#"
+-module(main).
+sum(First, Second) -> First + Second.
+main() -> sum(1, ~2~).
+"#,
+        );
+        let hints = inlay_hints(
+            &db,
+            range.file_id,
+            Some(range.range),
+            &InlayHintsConfig {
+                parameter_hints: true,
+            },
+        );
+        let expected = vec![(range.range, "Second".to_string())];
+        let actual: Vec<_> = hints
+            .into_iter()
+            .map(|hint| (hint.range, hint.label.to_string()))
+            .collect();
+        assert_eq_expected!(expected, actual);
     }
 
     #[test]

@@ -247,8 +247,19 @@ impl CTInfoResult {
 #[derive(Debug)]
 pub struct DocResult {
     pub module_doc: RawMarkdown,
+    pub function_parameters: FxHashMap<RawNameArity, Vec<String>>,
     pub function_docs: FxHashMap<RawNameArity, RawMarkdown>,
+    pub function_equivs: FxHashMap<RawNameArity, FunctionEquiv>,
     pub type_docs: FxHashMap<RawNameArity, RawMarkdown>,
+}
+
+#[derive(Debug, Clone, Eq, PartialEq)]
+pub struct FunctionEquiv {
+    pub module: String,
+    pub function: RawNameArity,
+    pub expression: String,
+    pub signature: String,
+    pub description: RawMarkdown,
 }
 
 type Request = (Tag, Vec<u8>, RequestType);
@@ -603,7 +614,9 @@ impl Connection {
         let encoded = request.clone().encode();
         let reply = self.request_reply(tag, encoded, unwind);
 
+        let mut function_parameters = FxHashMap::default();
         let mut function_docs = FxHashMap::default();
+        let mut function_equivs = FxHashMap::default();
         let mut type_docs = FxHashMap::default();
         let mut module_doc = String::new();
 
@@ -611,6 +624,23 @@ impl Connection {
             .decode_segments(|segment, data| {
                 match segment {
                     b"MDC" => module_doc = String::from_utf8(data)?,
+                    b"FPN" => {
+                        let term = Term::decode(data.as_slice())?;
+                        let (name, arity, parameters) = term
+                            .as_match((
+                                pattern::any::<eetf::Atom>(),
+                                pattern::U32,
+                                pattern::VarList(pattern::any::<eetf::Atom>()),
+                            ))
+                            .map_err(|error| anyhow!("Invalid function parameters: {error:?}"))?;
+                        function_parameters.insert(
+                            (name.name.clone(), arity),
+                            parameters
+                                .into_iter()
+                                .map(|param| param.name.clone())
+                                .collect(),
+                        );
+                    }
                     b"FDC" => {
                         let text = decode_utf8_or_latin1(data);
                         if let Some(caps) = FUNCTION_DOC_REGEX.captures(&text) {
@@ -621,6 +651,33 @@ impl Connection {
                         } else {
                             log::error!("Could not capture in FUNCTION_DOC: {text}");
                         }
+                    }
+                    b"FEQ" => {
+                        let term = Term::decode(data.as_slice())?;
+                        let (alias, alias_arity, (module, name, arity), expression, signature, doc) =
+                            term.as_match((
+                                pattern::any::<eetf::Atom>(),
+                                pattern::U32,
+                                (
+                                    pattern::any::<eetf::Atom>(),
+                                    pattern::any::<eetf::Atom>(),
+                                    pattern::U32,
+                                ),
+                                pattern::any::<eetf::Binary>(),
+                                pattern::any::<eetf::Binary>(),
+                                pattern::any::<eetf::Binary>(),
+                            ))
+                            .map_err(|error| anyhow!("Invalid function equivalent: {error:?}"))?;
+                        function_equivs.insert(
+                            (alias.name.clone(), alias_arity),
+                            FunctionEquiv {
+                                module: module.name.clone(),
+                                function: (name.name.clone(), arity),
+                                expression: std::str::from_utf8(&expression.bytes)?.into(),
+                                signature: std::str::from_utf8(&signature.bytes)?.into(),
+                                description: std::str::from_utf8(&doc.bytes)?.into(),
+                            },
+                        );
                     }
                     b"TDC" => {
                         let text = decode_utf8_or_latin1(data);
@@ -639,7 +696,9 @@ impl Connection {
             })
             .map(|()| DocResult {
                 module_doc,
+                function_parameters,
                 function_docs,
+                function_equivs,
                 type_docs,
             })
             .map_err(|error| {
@@ -1612,6 +1671,106 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn compiled_docs_supply_otp_parameter_names() {
+        let dir = tempfile::tempdir().unwrap();
+        let source = dir.path().join("eep48_parameters.erl");
+        fs::write(
+            &source,
+            r#"-module(eep48_parameters).
+-export([documented/1, specified/1, defined/1, ambiguous/1]).
+
+-doc """
+documented(PublicName)
+
+An example with a custom signature.
+""".
+-spec documented(SpecName :: integer()) -> integer().
+documented(ClauseName) -> ClauseName.
+
+-spec specified(SpecName :: integer()) -> integer().
+specified(ClauseName) -> ClauseName.
+
+defined(_ClauseName) -> ok.
+
+ambiguous(0) -> zero;
+ambiguous(Value) -> Value.
+"#,
+        )
+        .unwrap();
+        let output = Command::new("erlc")
+            .current_dir(dir.path())
+            .arg(&source)
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{output:?}");
+
+        let connection = Connection::start().unwrap();
+        connection.add_code_path(vec![dir.path().to_path_buf()]);
+        let docs = connection
+            .request_doc(DocRequest { src_path: source }, || ())
+            .unwrap();
+
+        let expected = FxHashMap::from_iter([
+            (("documented".into(), 1), vec!["PublicName".into()]),
+            (("specified".into(), 1), vec!["SpecName".into()]),
+            (("defined".into(), 1), vec!["ClauseName".into()]),
+        ]);
+        assert_eq_expected!(expected, docs.function_parameters);
+        assert!(docs.function_docs[&("documented".into(), 1)].contains("documented(PublicName)"));
+    }
+
+    #[test]
+    fn compiled_docs_follow_equiv_targets() {
+        let dir = tempfile::tempdir().unwrap();
+        let source = dir.path().join("eep48_equiv.erl");
+        fs::write(
+            &source,
+            r#"-module(eep48_equiv).
+-export([alias/0, forward/0, documented/1, remote/0, cycle/0, hidden_alias/0, private_docs/0]).
+
+-doc #{equiv => forward/0}.
+alias() -> forward().
+
+-doc #{equiv => documented(ok)}.
+forward() -> documented(ok).
+
+-doc "Target description.".
+documented(Value) -> Value.
+
+-doc #{equiv => lists:duplicate(2, ok)}.
+remote() -> lists:duplicate(2, ok).
+
+-doc #{equiv => cycle/0}.
+cycle() -> ok.
+
+-doc #{equiv => private_docs()}.
+hidden_alias() -> ok.
+
+-doc false.
+private_docs() -> ok.
+"#,
+        )
+        .unwrap();
+        let output = Command::new("erlc")
+            .current_dir(dir.path())
+            .arg(&source)
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{output:?}");
+
+        let connection = Connection::start().unwrap();
+        connection.add_code_path(vec![dir.path().to_path_buf()]);
+        let docs = connection
+            .request_doc(DocRequest { src_path: source }, || ())
+            .unwrap();
+        let doc = |name: &str| &docs.function_docs[&(name.into(), 0)];
+        assert!(doc("alias").ends_with("equivalent to `forward/0`\n\nTarget description."));
+        assert!(doc("remote").contains("copies of term"));
+        assert!(doc("cycle").ends_with("equivalent to `cycle/0`"));
+        assert!(doc("hidden_alias").ends_with("equivalent to `private_docs()`"));
     }
 
     #[test]

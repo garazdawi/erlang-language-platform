@@ -12,6 +12,7 @@
 //! a call or use-site.
 
 use elp_ide_db::RootDatabase;
+use elp_ide_db::docs::documented_parameter_names;
 use elp_ide_db::elp_base_db::FileId;
 use elp_ide_db::elp_base_db::FilePosition;
 use elp_ide_db::find_best_token;
@@ -204,7 +205,12 @@ fn build_signature_help(
     fun_name: &Name,
 ) -> SignatureHelp {
     let function_doc = get_function_doc(db, sema, file_id, def);
-    let parameters_doc = def.get_parameters_doc(db);
+    let mut parameters_doc = def.get_parameters_doc(db);
+    let source_names = def.arg_names(db);
+    let documented_names = documented_parameter_names(db, def);
+    if let (Some(source), Some(documented)) = (&source_names, &documented_names) {
+        add_parameter_doc_aliases(&mut parameters_doc, source, documented);
+    }
     let mut help = SignatureHelp {
         function_doc,
         parameters_doc,
@@ -221,13 +227,27 @@ fn build_signature_help(
         ),
         None => format_to!(help.signature, "{}(", fun_name.to_quoted_string()),
     }
-    if let Some(parameters) = def.arg_names(db) {
+    if let Some(parameters) = documented_names.or(source_names) {
         for parameter in parameters {
             help.push_param(&parameter);
         }
     };
     help.signature.push(')');
     help
+}
+
+fn add_parameter_doc_aliases(
+    docs: &mut FxHashMap<String, String>,
+    source_names: &[String],
+    documented_names: &[String],
+) {
+    let aliases: Vec<_> = source_names
+        .iter()
+        .zip(documented_names)
+        .filter(|(_, documented)| !docs.contains_key(*documented))
+        .filter_map(|(source, documented)| Some((documented.clone(), docs.get(source)?.clone())))
+        .collect();
+    docs.extend(aliases);
 }
 
 fn get_function_doc(
@@ -253,13 +273,104 @@ fn get_function_doc(
 #[cfg(test)]
 mod tests {
 
+    use std::fs;
+    use std::process::Command;
+
+    use elp_ide_db::elp_base_db::RootQueryDb;
+    use elp_ide_db::elp_base_db::assert_eq_expected;
     use elp_ide_db::elp_base_db::fixture::WithFixture;
+    use elp_project_model::temp_dir::TempDir;
     use expect_test::Expect;
     use expect_test::expect;
     use itertools::Itertools;
+    use salsa::Setter;
     use stdx::format_to;
 
     use crate::RootDatabase;
+    use crate::inlay_hints::InlayHintsConfig;
+    use crate::inlay_hints::inlay_hints;
+
+    #[test]
+    fn compiled_docs_supply_ide_parameter_names() {
+        let source = r#"
+-module(eep48_ide).
+-export([documented/1, fallback/1, run/0]).
+
+-doc """
+documented(PublicName)
+
+A documented function.
+""".
+documented(SourceName) -> SourceName.
+
+fallback(FirstClause) when is_integer(FirstClause) -> FirstClause;
+fallback(OtherClause) -> OtherClause.
+
+run() ->
+    documented(~1),
+    fallback(2).
+"#;
+        let dir = TempDir::new();
+        let path = dir.path().join("eep48_ide.erl");
+        fs::write(&path, source.replace('~', "")).unwrap();
+        let output = Command::new("erlc")
+            .current_dir(dir.path())
+            .arg(path)
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{output:?}");
+
+        let (mut db, fixture) =
+            RootDatabase::with_fixture(&format!("//- /src/eep48_ide.erl\n{source}"));
+        let position = fixture.position();
+        let app = db.file_app(position.file_id).unwrap();
+        let ebin = app.dir_path(&db).join("ebin");
+        app.set_ebin(&mut db).to(Some(ebin));
+        db.erlang_service_for(app.project(&db))
+            .add_code_path(vec![dir.path().to_path_buf()]);
+
+        let (signatures, active_parameter) = super::signature_help(&db, position).unwrap();
+        let [signature] = signatures.as_slice() else {
+            panic!("expected one signature, got {signatures:?}");
+        };
+        assert_eq_expected!("documented(PublicName)", signature.signature);
+        assert_eq_expected!(Some(0), active_parameter);
+        assert!(
+            signature
+                .function_doc
+                .as_deref()
+                .unwrap()
+                .contains("```erlang\ndocumented(PublicName)\n```")
+        );
+
+        let hints = inlay_hints(
+            &db,
+            position.file_id,
+            None,
+            &InlayHintsConfig {
+                parameter_hints: true,
+            },
+        );
+        let labels: Vec<_> = hints.iter().map(|hint| hint.label.to_string()).collect();
+        assert_eq_expected!(vec!["PublicName", "FirstClause"], labels);
+    }
+
+    #[test]
+    fn parameter_docs_follow_documented_names() {
+        let mut docs = fxhash::FxHashMap::from_iter([
+            ("Source".into(), "Source description".into()),
+            ("OldOptions".into(), "Old options description".into()),
+            ("Options".into(), "Public options description".into()),
+        ]);
+        super::add_parameter_doc_aliases(
+            &mut docs,
+            &["Source".into(), "OldOptions".into(), "Missing".into()],
+            &["Public".into(), "Options".into(), "Other".into()],
+        );
+        elp_ide_db::elp_base_db::assert_eq_expected!("Source description", docs["Public"]);
+        elp_ide_db::elp_base_db::assert_eq_expected!("Public options description", docs["Options"]);
+        assert!(!docs.contains_key("Other"));
+    }
 
     fn check(fixture: &str, expect: Expect) {
         let (db, fixture) = RootDatabase::with_fixture(fixture);
