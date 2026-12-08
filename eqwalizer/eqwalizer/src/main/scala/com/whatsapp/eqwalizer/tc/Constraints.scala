@@ -70,10 +70,16 @@ class Constraints(pipelineContext: PipelineContext) {
           Some(List(solveFor.map(n => (n, Constraint(DynamicType, AnyType))).toMap))
         case (_, BoundedDynamicType(bound)) =>
           constrain(ctx, lower, bound, seen)
-        case (RemoteType(rid, args), _) =>
-          constrain(ctx, util.getTypeDeclBody(rid, args), upper, seen + (lower -> upper))
-        case (_, RemoteType(rid, args)) =>
-          constrain(ctx, lower, util.getTypeDeclBody(rid, args), seen + (lower -> upper))
+        case (left: RemoteType, right: RemoteType) if left.id == right.id && util.isExternalOpaque(left) =>
+          constrainSeq(ctx, util.opaqueBounds(left, right), seen + (lower -> upper))
+        case (left: RemoteType, right: RemoteType) if util.hasIdentity(left) || util.hasIdentity(right) =>
+          util.compareRemote(left, right, Option.empty[List[CMap]])(
+            constrain(ctx, _, _, seen + (lower -> upper))
+          )
+        case (rt: RemoteType, _) if util.unfoldBeforeConnectives(rt, upper) =>
+          constrain(ctx, util.getTypeDeclBody(rt), upper, seen + (lower -> upper))
+        case (_, rt: RemoteType) if util.unfoldBeforeConnectives(rt, lower) =>
+          constrain(ctx, lower, util.getTypeDeclBody(rt), seen + (lower -> upper))
         case (rawFt1: FunType, rawFt2: FunType) if rawFt1.argTys.size == rawFt2.argTys.size =>
           TypeVars.conformForalls(rawFt1, rawFt2) match {
             case Some((ft1, ft2)) =>
@@ -99,12 +105,15 @@ class Constraints(pipelineContext: PipelineContext) {
           constrainSeq(ctx, tys.map((_, upper)), seen)
         case (_, UnionType(tys)) =>
           val results = tys.flatMap(constrain(ctx, lower, _, seen)).toList
-          if (results.isEmpty)
-            None
-          else
-            Some(results.flatten)
+          if (results.nonEmpty) Some(results.flatten)
+          else {
+            val members = util.nominalUnionMembers(lower)
+            if (members.isEmpty) None
+            else constrainSeq(ctx, members.map((_, upper)), seen + (lower -> upper))
+          }
         case (InterType(tys), _) =>
-          val results = tys.flatMap(constrain(ctx, _, upper, seen)).toList
+          val facets = util.intersectionFacets(tys, namedOnly = util.hasNamedHead(upper))
+          val results = facets.flatMap(constrain(ctx, _, upper, seen)).toList
           if (results.isEmpty)
             None
           else

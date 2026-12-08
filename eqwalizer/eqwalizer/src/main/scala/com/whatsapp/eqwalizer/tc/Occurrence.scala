@@ -896,10 +896,10 @@ final class Occurrence(pipelineContext: PipelineContext) {
     (t1, t2) match {
       case (t, s) if subtype.gradualSubType(t, s) =>
         NoneType
-      case (RemoteType(rid, args), _) =>
-        val body = util.getTypeDeclBody(rid, args)
+      case (rt: RemoteType, _) if !util.isExternalOpaque(rt) =>
+        val body = util.getTypeDeclBody(rt)
         val removed = remove(body, t2)
-        if (removed == body) t1 else removed
+        util.refineRemote(rt, body, removed)
       case (ListType(e), _) =>
         val body = UnionType(Set(NilType, ConsType(e, ListType(e))))
         val removed = remove(body, t2)
@@ -935,9 +935,12 @@ final class Occurrence(pipelineContext: PipelineContext) {
           case + => subtype.meet(t, s)
           case - => remove(t, s)
         }
-      case (RemoteType(rid, args), _) =>
-        val body = util.getTypeDeclBody(rid, args)
-        update(body, path, pol, s)
+      case (rt: RemoteType, _) if util.isExternalOpaque(rt) =>
+        rt
+      case (rt: RemoteType, _) =>
+        val body = util.getTypeDeclBody(rt)
+        val refined = update(body, path, pol, s)
+        if (util.isNominal(rt)) util.refineRemote(rt, body, refined) else refined
       case (UnionType(ts), _) =>
         subtype.join(ts.map(update(_, path, pol, s)))
       case (InterType(ts), _) =>
@@ -1165,8 +1168,8 @@ final class Occurrence(pipelineContext: PipelineContext) {
         typePathRef(ty, path1)
       case (mTy: MapType, AnyMapField :: path1) =>
         typePathRef(narrow.getValType(mTy), path1)
-      case (RemoteType(rid, args), path) =>
-        val body = util.getTypeDeclBody(rid, args)
+      case (rt: RemoteType, path) =>
+        val body = util.getTypeDeclBody(rt)
         typePathRef(body, path)
       case (ListType(lt), ListHead :: path) =>
         typePathRef(lt, path)

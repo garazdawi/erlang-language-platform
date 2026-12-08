@@ -69,8 +69,8 @@ class Narrow(pipelineContext: PipelineContext) {
         ts.flatMap(asMapTypes)
       case InterType(ts) =>
         interAs(ts.toList.map(asMapTypes(_).toList))(meetMaps).toSet
-      case RemoteType(rid, args) =>
-        val body = util.getTypeDeclBody(rid, args)
+      case rt: RemoteType =>
+        val body = util.getTypeDeclBody(rt)
         asMapTypes(body)
       case _ => Set()
     }
@@ -101,8 +101,8 @@ class Narrow(pipelineContext: PipelineContext) {
           val (s, any) = loop(ty)
           (acc ++ s, anyAcc || any)
         }
-      case RemoteType(rid, args) =>
-        loop(util.getTypeDeclBody(rid, args))
+      case rt: RemoteType =>
+        loop(util.getTypeDeclBody(rt))
       case _ =>
         (Set.empty, false)
     }
@@ -123,12 +123,12 @@ class Narrow(pipelineContext: PipelineContext) {
         ts.flatMap(asMapOrIterTypes)
       case InterType(ts) =>
         interAs(ts.toList.map(asMapOrIterTypes(_).toList))(meetMaps).toSet
-      case RemoteType(RemoteId("maps", "iterator", 0), _) =>
+      case RemoteType(RemoteId("maps", "iterator", 0), _, _) =>
         Set(MapType(Map(), AnyType, AnyType))
-      case RemoteType(RemoteId("maps", "iterator", 2), List(keyT, valT)) =>
+      case RemoteType(RemoteId("maps", "iterator", 2), List(keyT, valT), _) =>
         Set(MapType(Map(), keyT, valT))
-      case RemoteType(rid, args) =>
-        val body = util.getTypeDeclBody(rid, args)
+      case rt: RemoteType =>
+        val body = util.getTypeDeclBody(rt)
         asMapOrIterTypes(body)
       case _ => Set()
     }
@@ -197,8 +197,8 @@ class Narrow(pipelineContext: PipelineContext) {
         headT :: tailElems
       case NoneType =>
         List(NoneType)
-      case RemoteType(rid, args) =>
-        val body = util.getTypeDeclBody(rid, args)
+      case rt: RemoteType =>
+        val body = util.getTypeDeclBody(rt)
         extractListElem(body)
       case FreeVarType(_) =>
         List(AnyType)
@@ -224,8 +224,8 @@ class Narrow(pipelineContext: PipelineContext) {
       tys.flatMap(asFunTypes(_, arity))
     case InterType(tys) =>
       interAs(tys.toList.map(asFunTypes(_, arity).toList))(meetFuns).toSet
-    case RemoteType(rid, args) =>
-      val body = util.getTypeDeclBody(rid, args)
+    case rt: RemoteType =>
+      val body = util.getTypeDeclBody(rt)
       asFunTypes(body, arity)
     case _ =>
       Set()
@@ -249,8 +249,8 @@ class Narrow(pipelineContext: PipelineContext) {
       tys.flatMap(onlyFunTypes(_, arity))
     case InterType(tys) =>
       interAs(tys.toList.map(onlyFunTypes(_, arity).toList))(meetFuns).toSet
-    case RemoteType(rid, args) =>
-      val body = util.getTypeDeclBody(rid, args)
+    case rt: RemoteType =>
+      val body = util.getTypeDeclBody(rt)
       onlyFunTypes(body, arity)
     case _ =>
       Set()
@@ -291,8 +291,8 @@ class Narrow(pipelineContext: PipelineContext) {
         tys.flatMap(asTupleTypeAux(_, arity)).toList
       case InterType(tys) =>
         interAs(tys.toList.map(asTupleTypeAux(_, arity)))(meetTuples)
-      case RemoteType(rid, args) =>
-        val body = util.getTypeDeclBody(rid, args)
+      case rt: RemoteType =>
+        val body = util.getTypeDeclBody(rt)
         asTupleTypeAux(body, arity)
       case _ => List()
     }
@@ -325,8 +325,8 @@ class Narrow(pipelineContext: PipelineContext) {
         subtype.inter(tys.toList.map(filterTupleTypeAux(_, elemIndex, elemTy)))
       case UnionType(tys) =>
         UnionType(tys.map(filterTupleTypeAux(_, elemIndex, elemTy)))
-      case RemoteType(rid, args) =>
-        val body = util.getTypeDeclBody(rid, args)
+      case rt: RemoteType =>
+        val body = util.getTypeDeclBody(rt)
         filterTupleTypeAux(body, elemIndex, elemTy)
       case _ => NoneType
     }
@@ -347,7 +347,7 @@ class Narrow(pipelineContext: PipelineContext) {
       Right(NoneType)
     case DynamicType =>
       Right(DynamicType)
-    case AnyTupleType =>
+    case AnyTupleType | AnyType =>
       Right(AnyType)
     case BoundedDynamicType(t) if subtype.subType(t, AnyTupleType) =>
       Right(BoundedDynamicType(getTupleElement(t, idx).getOrElse(NoneType)))
@@ -376,8 +376,8 @@ class Narrow(pipelineContext: PipelineContext) {
         case (_, Left(n2))                 => Left(n2)
       }
       res.map { optionTys => UnionType(util.flattenUnions(UnionType(optionTys)).toSet) }
-    case RemoteType(rid, args) =>
-      val body = util.getTypeDeclBody(rid, args)
+    case rt: RemoteType =>
+      val body = util.getTypeDeclBody(rt)
       getTupleElement(body, idx)
     case _ =>
       throw new IllegalStateException()
@@ -388,7 +388,7 @@ class Narrow(pipelineContext: PipelineContext) {
       Right(NoneType)
     case DynamicType =>
       Right(DynamicType)
-    case AnyTupleType =>
+    case AnyTupleType | AnyType =>
       Right(AnyTupleType)
     case BoundedDynamicType(t) if subtype.subType(t, AnyTupleType) =>
       Right(BoundedDynamicType(setTupleElement(t, idx, elemT).getOrElse(NoneType)))
@@ -417,8 +417,8 @@ class Narrow(pipelineContext: PipelineContext) {
         case (_, Left(n2))                 => Left(n2)
       }
       res.map { optionTys => UnionType(util.flattenUnions(UnionType(optionTys)).toSet) }
-    case RemoteType(rid, args) =>
-      val body = util.getTypeDeclBody(rid, args)
+    case rt: RemoteType =>
+      val body = util.getTypeDeclBody(rt)
       setTupleElement(body, idx, elemT)
     case _ =>
       throw new IllegalStateException()
@@ -432,7 +432,7 @@ class Narrow(pipelineContext: PipelineContext) {
       NoneType
     case DynamicType =>
       DynamicType
-    case AnyTupleType =>
+    case AnyTupleType | AnyType =>
       AnyType
     case BoundedDynamicType(t) if subtype.subType(t, AnyTupleType) =>
       BoundedDynamicType(getAllTupleElements(t))
@@ -448,8 +448,8 @@ class Narrow(pipelineContext: PipelineContext) {
       subtype.inter(tys.toList.map(getAllTupleElements))
     case UnionType(tys) =>
       UnionType(util.flattenUnions(UnionType(tys.map(getAllTupleElements))).toSet)
-    case RemoteType(rid, args) =>
-      val body = util.getTypeDeclBody(rid, args)
+    case rt: RemoteType =>
+      val body = util.getTypeDeclBody(rt)
       getAllTupleElements(body)
     case _ =>
       throw new IllegalStateException()
@@ -507,14 +507,14 @@ class Narrow(pipelineContext: PipelineContext) {
           .collectFirst { case (f, i) if f.name == fieldName => i + 1 }
           .map(argTys(_))
           .getOrElse(field.tp)
-      case AnyTupleType =>
+      case AnyTupleType | AnyType =>
         AnyType
       case DynamicType | FreeVarType(_) =>
         field.tp
       case BoundedDynamicType(_) =>
         BoundedDynamicType(field.tp)
-      case RemoteType(id, argTys) =>
-        getRecordField(recDecl, util.getTypeDeclBody(id, argTys), fieldName)
+      case rt: RemoteType =>
+        getRecordField(recDecl, util.getTypeDeclBody(rt), fieldName)
       case InterType(argTys) =>
         subtype.inter(argTys.toList.map(getRecordField(recDecl, _, fieldName)))
       case UnionType(argTys) =>
@@ -545,8 +545,8 @@ class Narrow(pipelineContext: PipelineContext) {
         ts.foldLeft[Option[Set[Key]]](Some(Set())) { (acc, ty) =>
           acc.flatMap(keys => asKeys(ty).map(keys2 => keys ++ keys2))
         }
-      case RemoteType(rid, args) =>
-        val body = util.getTypeDeclBody(rid, args)
+      case rt: RemoteType =>
+        val body = util.getTypeDeclBody(rt)
         asKeys(body)
       case NoneType => Some(Set())
       case _        => Key.fromType(t).map(Set(_))

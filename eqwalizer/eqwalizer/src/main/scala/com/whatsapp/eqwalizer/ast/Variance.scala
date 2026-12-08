@@ -34,7 +34,7 @@ object Variance {
       val variancesInArgTys = argTys.map(varianceOf(_, tv, !isPositivePosition))
       val variances = varianceOf(resTy, tv, isPositivePosition) :: variancesInArgTys
       combineVariances(variances)
-    case RemoteType(rid, args) =>
+    case RemoteType(rid, args, _) =>
       val pvs = paramVariances(rid)
       combineVariances(args.zip(pvs).map { case (arg, pv) =>
         pv match {

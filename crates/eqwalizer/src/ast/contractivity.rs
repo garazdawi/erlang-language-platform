@@ -198,6 +198,7 @@ impl StubContractivityChecker<'_> {
     fn check_decl(&mut self, stub: &mut VStub, t: &TypeDecl) {
         let id = t.id.clone().into_remote(self.module);
         let rty = RemoteType {
+            refinement: None,
             id: id.clone(),
             arg_tys: t.params.iter().cloned().map(Type::FreeVarType).collect(),
         };

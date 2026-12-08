@@ -183,6 +183,10 @@ pub struct NativeRecField {
 
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
 pub struct TypeDecl {
+    #[serde(default)]
+    pub nominal: bool,
+    #[serde(default)]
+    pub opaque: bool,
     #[serde(skip_serializing)]
     pub pos: eqwalizer::Pos,
     pub id: eqwalizer::Id,
@@ -205,6 +209,10 @@ pub struct TypingAttribute {
 
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
 pub struct ExternalTypeDecl {
+    #[serde(default)]
+    pub nominal: bool,
+    #[serde(default)]
+    pub opaque: bool,
     pub pos: eqwalizer::Pos,
     pub id: eqwalizer::Id,
     #[serde(default)]

@@ -762,6 +762,8 @@ impl StubExpander<'_> {
                     Type::builtin_type_alias_body(&name).expect("builtin type alias has a body");
                 let id = ast::Id { name, arity: 0 };
                 let decl = TypeDecl {
+                    nominal: false,
+                    opaque: false,
                     pos: pos.clone(),
                     id: id.clone(),
                     params: vec![],

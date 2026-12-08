@@ -1,0 +1,150 @@
+stdout | error: incompatible_types (See https://fb.me/eqwalizer_errors#incompatible_types)
+stdout |    ┌─ check/src/opaque_types_client.erl:19:20
+stdout |    │
+stdout | 19 │ construct_neg() -> {token, ok}.
+stdout |    │                    ^^^^^^^^^^^
+stdout |    │                    │
+stdout |    │                    {'token', 'ok'}.
+stdout | Expression has type:   {'token', 'ok'}
+stdout | Context expected type: token('ok')
+stdout |    │                    
+stdout |
+stdout | Because in the expression's type:
+stdout |   Here the type is:     {'token', 'ok'}
+stdout |   Context expects type: opaque_types_def:token('ok')
+stdout |
+stdout | error: incompatible_types (See https://fb.me/eqwalizer_errors#incompatible_types)
+stdout |    ┌─ check/src/opaque_types_client.erl:22:18
+stdout |    │
+stdout | 22 │ expose_neg(X) -> X.
+stdout |    │                  ^
+stdout |    │                  │
+stdout |    │                  X.
+stdout | Expression has type:   token('ok')
+stdout | Context expected type: {'token', 'ok'}
+stdout |    │                  
+stdout |
+stdout | Because in the expression's type:
+stdout |   Here the type is:     opaque_types_def:token('ok')
+stdout |   Context expects type: {'token', 'ok'}
+stdout |
+stdout | error: incompatible_types (See https://fb.me/eqwalizer_errors#incompatible_types)
+stdout |    ┌─ check/src/opaque_types_client.erl:25:28
+stdout |    │
+stdout | 25 │ inspect_neg({token, X}) -> X.
+stdout |    │                            ^ X.
+stdout | Expression has type:   term()
+stdout | Context expected type: 'ok'
+stdout |
+stdout | error: incompatible_types (See https://fb.me/eqwalizer_errors#incompatible_types)
+stdout |    ┌─ check/src/opaque_types_client.erl:31:22
+stdout |    │
+stdout | 31 │ wrong_name_neg(X) -> X.
+stdout |    │                      ^
+stdout |    │                      │
+stdout |    │                      X.
+stdout | Expression has type:   token('ok')
+stdout | Context expected type: opaque_types_def:other('ok')
+stdout |    │                      
+stdout |
+stdout | Because in the expression's type:
+stdout |   Here the type is:     opaque_types_def:token('ok')
+stdout |   Context expects type: opaque_types_def:other('ok')
+stdout |
+stdout | error: incompatible_types (See https://fb.me/eqwalizer_errors#incompatible_types)
+stdout |    ┌─ check/src/opaque_types_client.erl:37:22
+stdout |    │
+stdout | 37 │ covariance_neg(X) -> X.
+stdout |    │                      ^
+stdout |    │                      │
+stdout |    │                      X.
+stdout | Expression has type:   token(atom())
+stdout | Context expected type: token('ok')
+stdout |    │                      
+stdout |
+stdout | Because in the expression's type:
+stdout |   opaque_types_def:token/1 requires atom() to be a subtype of 'ok'.
+stdout |
+stdout | error: incompatible_types (See https://fb.me/eqwalizer_errors#incompatible_types)
+stdout |    ┌─ check/src/opaque_types_client.erl:43:26
+stdout |    │
+stdout | 43 │ contravariance_neg(X) -> X.
+stdout |    │                          ^
+stdout |    │                          │
+stdout |    │                          X.
+stdout | Expression has type:   opaque_types_def:consumer('ok')
+stdout | Context expected type: opaque_types_def:consumer(atom())
+stdout |    │                          
+stdout |
+stdout | Because in the expression's type:
+stdout |   opaque_types_def:consumer/1 requires atom() to be a subtype of 'ok'.
+stdout |
+stdout | error: incompatible_types (See https://fb.me/eqwalizer_errors#incompatible_types)
+stdout |    ┌─ check/src/opaque_types_client.erl:46:21
+stdout |    │
+stdout | 46 │ invariance_neg() -> opaque_types_def:invariant().
+stdout |    │                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+stdout |    │                     │
+stdout |    │                     opaque_types_def:invariant().
+stdout | Expression has type:   opaque_types_def:both('ok')
+stdout | Context expected type: opaque_types_def:both(atom())
+stdout |    │                     
+stdout |
+stdout | Because in the expression's type:
+stdout |   opaque_types_def:both/1 requires atom() to be a subtype of 'ok'.
+stdout |
+stdout | error: incompatible_types (See https://fb.me/eqwalizer_errors#incompatible_types)
+stdout |    ┌─ check/src/opaque_types_client.erl:52:41
+stdout |    │
+stdout | 52 │ generic_neg(X) -> opaque_types_def:read(X).
+stdout |    │                                         ^ X.
+stdout | Expression has type:   opaque_types_def:other('ok')
+stdout | Context expected type: opaque_types_def:token(dynamic())
+stdout |
+stdout | error: incompatible_types (See https://fb.me/eqwalizer_errors#incompatible_types)
+stdout |    ┌─ check/src/opaque_types_client.erl:58:26
+stdout |    │
+stdout | 58 │ after_identity_neg(X) -> identity(X).
+stdout |    │                          ^^^^^^^^^^^
+stdout |    │                          │
+stdout |    │                          identity(X).
+stdout | Expression has type:   token('ok')
+stdout | Context expected type: {'token', 'ok'}
+stdout |    │                          
+stdout |
+stdout | Because in the expression's type:
+stdout |   Here the type is:     opaque_types_def:token('ok')
+stdout |   Context expects type: {'token', 'ok'}
+stdout |
+stdout | error: incompatible_types (See https://fb.me/eqwalizer_errors#incompatible_types)
+stdout |    ┌─ check/src/opaque_types_client.erl:66:26
+stdout |    │
+stdout | 66 │ wrapped_expose_neg(X) -> X.
+stdout |    │                          ^
+stdout |    │                          │
+stdout |    │                          X.
+stdout | Expression has type:   wrapped_token()
+stdout | Context expected type: {'token', 'ok'}
+stdout |    │                          
+stdout |
+stdout | Because in the expression's type:
+stdout |   Here the type is:     opaque_types_def:token('ok')
+stdout |   Context expects type: {'token', 'ok'}
+stdout |
+stdout | error: incompatible_types (See https://fb.me/eqwalizer_errors#incompatible_types)
+stdout |    ┌─ check/src/opaque_types_client.erl:69:40
+stdout |    │
+stdout | 69 │ after_guard_neg(X) when is_tuple(X) -> X.
+stdout |    │                                        ^ X.
+stdout | Expression has type:   opaque_types_def:token('ok') & tuple()
+stdout | Context expected type: opaque_types_def:other('ok')
+stdout |
+stdout | error: expected_fun_type (See https://fb.me/eqwalizer_errors#expected_fun_type)
+stdout |    ┌─ check/src/opaque_types_client.erl:72:18
+stdout |    │
+stdout | 72 │ invoke_neg(X) -> X(ok).
+stdout |    │                  ^ X.
+stdout | Expected fun type with arity 1
+stdout | Got: opaque_types_def:consumer(atom())
+stdout |
+stdout | 12 ERRORS

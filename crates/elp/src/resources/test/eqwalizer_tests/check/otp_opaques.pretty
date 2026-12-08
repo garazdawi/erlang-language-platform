@@ -10,12 +10,7 @@ stdout | Context expected type: gb_sets:set(number())
 stdout |    │     
 stdout |
 stdout | Because in the expression's type:
-stdout |   { integer(), 
-stdout |     { 
-stdout |       Here the type is:     atom()
-stdout |       Context expects type: number()
-stdout |     , term(), term()}
-stdout |   }
+stdout |   gb_sets:set/1 requires atom() to be a subtype of number().
 stdout |
 stdout | error: incompatible_types (See https://fb.me/eqwalizer_errors#incompatible_types)
 stdout |    ┌─ check/src/otp_opaques.erl:42:5
@@ -35,36 +30,28 @@ stdout |     Context expects type: A
 stdout |   ]
 stdout |
 stdout | error: incompatible_types (See https://fb.me/eqwalizer_errors#incompatible_types)
+stdout |    ┌─ check/src/otp_opaques.erl:93:14
+stdout |    │
+stdout | 93 │         1 -> gb_sets:new();
+stdout |    │              ^^^^^^^^^^^^^ gb_sets:new().
+stdout | Expression has type:   gb_sets:set(none())
+stdout | Context expected type: 'a' | {term(), term()}
+stdout |
+stdout | error: incompatible_types (See https://fb.me/eqwalizer_errors#incompatible_types)
 stdout |    ┌─ check/src/otp_opaques.erl:99:17
 stdout |    │
 stdout | 99 │ test3_neg(X) -> X.
-stdout |    │                 ^
-stdout |    │                 │
-stdout |    │                 X.
+stdout |    │                 ^ X.
 stdout | Expression has type:   maps:iterator('k', 'v')
 stdout | Context expected type: sets:set('a')
-stdout |    │                 
-stdout |
-stdout | Because in the expression's type:
-stdout |   Here the type is:     'none' | [...] | tuple()/3
-stdout |   Context expects type: sets:set_v1('a') | sets:set_v2('a')
-stdout |   No candidate of the expression's type matches the expected type.
 stdout |
 stdout | error: incompatible_types (See https://fb.me/eqwalizer_errors#incompatible_types)
 stdout |     ┌─ check/src/otp_opaques.erl:107:11
 stdout |     │
 stdout | 107 │     ts(X, X),
-stdout |     │           ^
-stdout |     │           │
-stdout |     │           X.
+stdout |     │           ^ X.
 stdout | Expression has type:   maps:iterator('k', 'v')
 stdout | Context expected type: sets:set('a')
-stdout |     │           
-stdout |
-stdout | Because in the expression's type:
-stdout |   Here the type is:     'none' | [...] | tuple()/3
-stdout |   Context expects type: sets:set_v1('a') | sets:set_v2('a')
-stdout |   No candidate of the expression's type matches the expected type.
 stdout |
 stdout | error: expected_fun_type (See https://fb.me/eqwalizer_errors#expected_fun_type)
 stdout |     ┌─ check/src/otp_opaques.erl:124:5
@@ -86,16 +73,8 @@ stdout | error: incompatible_types (See https://fb.me/eqwalizer_errors#incompati
 stdout |     ┌─ check/src/otp_opaques.erl:133:11
 stdout |     │
 stdout | 133 │ ts1(X) -> X.
-stdout |     │           ^
-stdout |     │           │
-stdout |     │           X.
+stdout |     │           ^ X.
 stdout | Expression has type:   sets:set('a')
 stdout | Context expected type: atom()
-stdout |     │           
 stdout |
-stdout | Because in the expression's type:
-stdout |   Here the type is:     sets:set_v1('a') | sets:set_v2('a')
-stdout |   Context expects type: atom()
-stdout |   No candidate of the expression's type matches the expected type.
-stdout |
-stdout | 7 ERRORS
+stdout | 8 ERRORS

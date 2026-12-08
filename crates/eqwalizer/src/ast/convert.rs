@@ -450,7 +450,7 @@ impl Converter {
                     name: StringId::from(&name.name),
                 })));
             }
-            ("type" | "nominal" | "opaque", Term::Tuple(decl)) => {
+            (kind @ ("type" | "nominal" | "opaque"), Term::Tuple(decl)) => {
                 if let [Term::Atom(n), body, Term::List(vs)] = &decl.elements[..] {
                     let id = ast::Id {
                         name: StringId::from(&n.name),
@@ -463,6 +463,8 @@ impl Converter {
                         .map(|v| self.convert_varname(v))
                         .collect::<Result<Vec<_>, _>>()?;
                     return Ok(Some(ExternalForm::ExternalTypeDecl(ExternalTypeDecl {
+                        nominal: kind == "nominal",
+                        opaque: kind == "opaque",
                         pos,
                         id,
                         params,

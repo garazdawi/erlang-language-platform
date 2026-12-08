@@ -106,11 +106,11 @@ class ElabApplyCustom(pipelineContext: PipelineContext) {
         case ConsType(h, t) => subtype.join(flattenElemTy(h, seenAliases), flattenElemTy(t, seenAliases))
         case NilType        => NoneType
         case UnionType(tys) => subtype.join(tys.map(ty => flattenElemTy(ty, seenAliases)))
-        case rt @ RemoteType(rid, args) =>
+        case rt: RemoteType =>
           if (seenAliases.contains(rt))
             NoneType
           else
-            flattenElemTy(util.getTypeDeclBody(rid, args), seenAliases + rt)
+            flattenElemTy(util.getTypeDeclBody(rt), seenAliases + rt)
         case ty => ty
       }
       val argElemTy = flattenElemTy(argTy)
@@ -743,8 +743,8 @@ class ElabApplyCustom(pipelineContext: PipelineContext) {
         ts.foldLeft[Option[Set[Key]]](Some(Set())) { (acc, ty) =>
           acc.flatMap(keys => go(ty).map(keys2 => keys ++ keys2))
         }
-      case RemoteType(rid, args) =>
-        go(util.getTypeDeclBody(rid, args))
+      case rt: RemoteType =>
+        go(util.getTypeDeclBody(rt))
       case NoneType => Some(Set())
       case _        => Key.fromType(t).map(Set(_))
     }

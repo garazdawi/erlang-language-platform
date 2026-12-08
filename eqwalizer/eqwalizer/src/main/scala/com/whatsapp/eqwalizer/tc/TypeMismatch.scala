@@ -53,6 +53,7 @@ object TypeMismatch {
   // Recursive cases
   case class PartialUnionMatch(matches: List[Type], m: Mismatch) extends Mismatch
   case class ArgTyMismatch(argN: Integer, m: Mismatch) extends Mismatch
+  case class OpaqueArgMismatch(id: RemoteId, from: Type, to: Type, m: Mismatch) extends Mismatch
   case class ResTyMismatch(m: Mismatch) extends Mismatch
   case class RecordFieldMismatch(field: String, m: Mismatch) extends Mismatch
   case class MapKeyMismatch(k: Key, m: Mismatch) extends Mismatch
@@ -171,6 +172,11 @@ class TypeMismatch(pipelineContext: PipelineContext) {
       case (ArgTyMismatch(_, argMismatch), ListType(argTy1), ListType(argTy2)) =>
         val argExplain = explainMismatch(argTy1, argTy2, argMismatch, depth + 1)
         s"$prefix[\n$argExplain\n$prefix]"
+      case (OpaqueArgMismatch(id, from, to, Incompatible), _, _) =>
+        s"$prefix$id requires ${showLimitChars(from)} to be a subtype of ${showLimitChars(to)}."
+      case (OpaqueArgMismatch(id, from, to, argMismatch), _, _) =>
+        val argExplain = explainMismatch(from, to, argMismatch, depth + 1)
+        s"${prefix}Type arguments of $id fail this subtype check:\n$argExplain"
       case (ResTyMismatch(resMismatch), FunType(_, argTys, resTy1), FunType(_, _, resTy2)) =>
         val resExplain = explainMismatch(resTy1, resTy2, resMismatch, depth + 1)
         val argsFmt = argTys.map(showLimitChars(_)).mkString("fun((", ", ", ") ->")
@@ -253,15 +259,27 @@ class TypeMismatch(pipelineContext: PipelineContext) {
       case (_, BoundedDynamicType(bound)) =>
         findMismatch(t1, bound, seen)
 
-      case (RemoteType(rid, args), _) =>
-        val body = util.getTypeDeclBody(rid, args)
+      case (left: RemoteType, right: RemoteType) if left.id == right.id && util.isExternalOpaque(left) =>
+        util.opaqueBounds(left, right).find { case (from, to) => !subtype.subType(from, to) } match {
+          case None => Details(None, 100)
+          case Some((from, to)) =>
+            val (newFrom, newTo, mismatch) = findMismatch(from, to, seen + (t1 -> t2)).mismatch
+              .getOrElse((from, to, Incompatible))
+            Details(Some(t1, t2, OpaqueArgMismatch(left.id, newFrom, newTo, mismatch)), 50)
+        }
+      case (left: RemoteType, right: RemoteType) if util.hasIdentity(left) || util.hasIdentity(right) =>
+        util.compareRemote(left, right, Details(Some(t1, t2, Incompatible), 50))(
+          findMismatch(_, _, seen + (t1 -> t2))
+        )
+      case (rt: RemoteType, _) if util.unfoldBeforeConnectives(rt, t2) =>
+        val body = util.getTypeDeclBody(rt)
         val details = findMismatch(body, t2, seen + (t1 -> t2))
-        if (nonVerboseRids(rid) && details.mismatch.nonEmpty) Details(Some(t1, t2, Incompatible), details.score)
+        if (nonVerboseRids(rt.id) && details.mismatch.nonEmpty) Details(Some(t1, t2, Incompatible), details.score)
         else details
-      case (_, RemoteType(rid, args)) =>
-        val body = util.getTypeDeclBody(rid, args)
+      case (_, rt: RemoteType) if util.unfoldBeforeConnectives(rt, t1) =>
+        val body = util.getTypeDeclBody(rt)
         val details = findMismatch(t1, body, seen + (t1 -> t2))
-        if (nonVerboseRids(rid) && details.mismatch.nonEmpty) Details(Some(t1, t2, Incompatible), details.score)
+        if (nonVerboseRids(rt.id) && details.mismatch.nonEmpty) Details(Some(t1, t2, Incompatible), details.score)
         else details
 
       case (ut: UnionType, _) =>

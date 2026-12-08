@@ -72,26 +72,63 @@ some kind of check (e.g., pattern-matching) to handle the `err` case separately.
 More info can be [found here](./gradual.md).
 
 
+### Nominal types
+
+Eqwalizer distinguishes types declared with `-nominal` by their module, name,
+and arity. The following functions can construct a `meters()` from an integer
+and use a `meters()` as an integer:
+
+```erlang
+-nominal meters() :: integer().
+-nominal feet() :: integer().
+
+-spec construct(integer()) -> meters().
+construct(X) -> X.
+
+-spec as_integer(meters()) -> integer().
+as_integer(X) -> X.
+```
+
+Changing the return type of `as_integer/1` to `feet()` would fail type
+checking because `meters()` and `feet()` have different identities.
+
+Eqwalizer checks the instantiated bodies when two types share a nominal
+identity or one directly or transitively wraps the other. Guards and pattern
+matches can refine a nominal value while retaining its identity.
+
 ### Opaque types
 
-Opaque types are converted into normal, non-opaque aliases in the module they are
-defined in, and they behave as such for subtyping.
+Inside the defining module, an opaque type behaves like a transparent alias.
+Other modules compare opaque types by defining module, name, and arity. For
+example, two separately declared opaque types with identical bodies are
+incompatible outside their defining modules.
 
-When used in another module, opaque types are simply compared by name. That is,
-two opaque types `foo` and `bar` defined in other modules can never be subtype
-of one another, even if they have the same definition.
+For the same opaque type, Eqwalizer compares arguments according to their
+inferred variance. Covariant arguments compare in the same direction,
+contravariant arguments compare in reverse, and invariant arguments must
+compare in both directions. Unused arguments do not affect subtyping.
 
-When considering parameterized opaque types, eqWAlizer first compare the names, then
-the parameters. For example, `foo(undefined)` is a subtype of `foo(atom())`
-because both reference the same opaque type `foo`, and `undefined` is a subtype
-of `atom()`.
+For example, module `opaque_types_def` exports a token with a covariant
+parameter:
 
-This means that parameterized opaque types (and, more generally, type aliases)
-**must** be *covariant* in eqWAlizer, that is, a type parameter cannot appear
-on the left hand side of a function type in a type alias. For example, the type
-`-type non_covariant(X) :: fun(X) -> integer().` will be rejected by eqWAlizer,
-since it is not covariant in `X`.
+```erlang
+-module(opaque_types_def).
+-export_type([token/1]).
+-opaque token(T) :: {token, T}.
+```
 
+In another module, a token containing `ok` can be used as a token containing
+an atom:
+
+```erlang
+-spec covariance(opaque_types_def:token(ok)) -> opaque_types_def:token(atom()).
+covariance(X) -> X.
+```
+
+Reversing the argument and return types would fail because an arbitrary atom
+need not be `ok`. Returning `{token, ok}` directly from a function specified
+to return `opaque_types_def:token(ok)` would also fail outside the defining
+module.
 
 ### Maps
 

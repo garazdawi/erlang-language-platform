@@ -68,7 +68,7 @@ object Types {
     }
   }
 
-  case class RemoteType(id: RemoteId, argTys: List[Type]) extends Type
+  case class RemoteType(id: RemoteId, argTys: List[Type], refinement: Option[Type] = None) extends Type
 
   case class BoundVarType(lvl: Int)(val name: String) extends Type
   case class FreeVarType(n: Int)(val name: String) extends Type

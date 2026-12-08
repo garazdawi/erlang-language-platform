@@ -171,6 +171,7 @@ impl Type {
                     arity: 0,
                 };
                 Some(RemoteType {
+                    refinement: None,
                     id,
                     arg_tys: vec![],
                 })
@@ -274,7 +275,11 @@ impl Type {
             Type::TupleType(ty) => ty.arg_tys.iter().try_for_each(f),
             Type::UnionType(ty) => ty.tys.iter().try_for_each(f),
             Type::InterType(ty) => ty.tys.iter().try_for_each(f),
-            Type::RemoteType(ty) => ty.arg_tys.iter().try_for_each(f),
+            Type::RemoteType(ty) => ty
+                .arg_tys
+                .iter()
+                .chain(ty.refinement.as_deref())
+                .try_for_each(f),
             Type::MapType(ty) => f(&ty.k_type)
                 .and_then(|()| f(&ty.v_type))
                 .and_then(|()| ty.props.iter().try_for_each(|(_, prop)| f(&prop.tp))),
@@ -499,6 +504,8 @@ pub struct InterType {
 
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
 pub struct RemoteType {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub refinement: Option<Box<Type>>,
     pub id: RemoteId,
     #[serde(default)]
     pub arg_tys: Vec<Type>,
